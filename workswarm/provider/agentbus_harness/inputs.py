@@ -39,6 +39,8 @@ _TITLE = re.compile(r"「([^」]*)」|\"([^\"\n]*)\"")
 START_TAGS = frozenset({"任务开工", "任务继续", "任务修改", "Task Started", "Task Resumed", "Task Revised"})
 EVENT_KINDS = frozenset({"task-assigned", "task-board", "stale-claim", "task-revised"})
 DELIVERY_HEADINGS = ("## 交付方式", "## How to deliver", "## 如何完成")
+# The <team-context> block names the team's shared deliverables directory.
+_OUTPUTS_DIR = re.compile(r"^\s*-\s*(?:最终产物目录|Final deliverables directory)\s*[:：]\s*`([^`\n]+)`", re.M)
 
 
 @dataclass
@@ -67,6 +69,12 @@ def input_text(content: HarnessInput) -> str:
     if isinstance(value, list) and all(isinstance(b, dict) and b.get("type") == "text" for b in value):
         return "\n\n".join(str(b.get("text") or "") for b in value)
     return json.dumps(value, ensure_ascii=False, default=str)
+
+
+def outputs_dir(text: str) -> str | None:
+    """The team's shared deliverables directory announced in ``<team-context>``, if this input has it."""
+    m = _OUTPUTS_DIR.search(text)
+    return m.group(1).strip() if m else None
 
 
 def parse(text: str, *, in_team: bool) -> Signal | None:
@@ -155,14 +163,27 @@ SUMMARY_CHARS = 200
 MAX_NOTE_CHARS = 60000
 
 
-def completion(answer: str, result: dict[str, Any] | None) -> tuple[str, str]:
-    """``(summary, note)`` for completing the task: one line, then the full delivery."""
+def deliverable_name(task_id: str, agent_id: str) -> str:
+    """File name in the shared deliverables directory: members' outputs are told apart by name."""
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", task_id).strip("-.") or "task"
+    if agent_id and agent_id not in stem:
+        stem = f"{stem}-{agent_id}"
+    return f"{stem[:80]}.md"
+
+
+def completion(answer: str, result: dict[str, Any] | None, file: str | None = None) -> tuple[str, str]:
+    """``(summary, note)`` for completing the task: one line, then the full delivery.
+
+    With ``file`` (the delivery written to the team's deliverables directory) the note
+    starts with its path, as WorkSwarm members hand over finished work."""
     lines = [ln.strip() for ln in answer.splitlines() if ln.strip()]
     line = next((ln for ln in lines if not ln.startswith("#")), lines[0].lstrip("#").strip() if lines else "")
     summary = " ".join(line.split())
     if len(summary) > SUMMARY_CHARS:
         summary = summary[: SUMMARY_CHARS - 1] + "…"
     note = answer.strip()
+    if file:
+        note = f"交付文件：`{file}`\n\n{note}"
     if result:
         note += "\n\n```json\n" + json.dumps(result, ensure_ascii=False, indent=1, default=str) + "\n```"
     if len(note) > MAX_NOTE_CHARS:

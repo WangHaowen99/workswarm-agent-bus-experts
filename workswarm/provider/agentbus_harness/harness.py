@@ -27,6 +27,7 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from collections.abc import Callable
 
@@ -99,6 +100,7 @@ class AgentBusHarness(SerializedTurnHarness):
         self._activity: asyncio.Task[None] | None = None
         self.instance: str | None = None  # last instance that served this member
         self.machine: str | None = None
+        self._outputs_dir: str | None = None  # team deliverables directory, from <team-context>
 
     # -- lifecycle -----------------------------------------------------------
 
@@ -154,6 +156,7 @@ class AgentBusHarness(SerializedTurnHarness):
     async def _execute_turn(self, turn: PendingTurn) -> tuple[TurnEventKind, TurnResult]:
         timing = TurnTiming()
         text = inputs.input_text(turn.content)
+        self._outputs_dir = inputs.outputs_dir(text) or self._outputs_dir
         signal = inputs.parse(text, in_team=bool(descriptor_json(self._config.env)))
         if signal is None:
             logger.info("agentbus %s: not a task handoff, ignored: %.160r", self._agent_id, text)
@@ -259,8 +262,23 @@ class AgentBusHarness(SerializedTurnHarness):
             session=session,
         )
 
+    def _write_deliverable(self, task: TeamTask, answer: str) -> str | None:
+        """Put the answer in the team's deliverables directory; the leader and the 产物 pane read it there."""
+        if not self._outputs_dir or not answer.strip():
+            return None
+        try:
+            folder = Path(self._outputs_dir)
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / inputs.deliverable_name(task.task_id, self._agent_id)
+            path.write_text(f"# {task.title or task.task_id}\n\n{answer.strip()}\n", encoding="utf-8")
+            return str(path)
+        except OSError:
+            logger.warning("agentbus: cannot write the deliverable of %s", task.task_id, exc_info=True)
+            return None
+
     async def _complete(self, turn: PendingTurn, team: TeamLink, task: TeamTask, attempt: Attempt) -> Completion:
-        summary, note = inputs.completion(attempt.text, attempt.result)
+        file = self._write_deliverable(task, attempt.text)
+        summary, note = inputs.completion(attempt.text, attempt.result, file)
         try:
             done = await team.complete(task, summary=summary, note=note)
         except Exception as exc:  # noqa: BLE001 - keep the answer; the task stays open on the board

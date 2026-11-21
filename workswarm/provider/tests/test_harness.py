@@ -214,6 +214,23 @@ async def test_team_context_and_chat_are_ignored(tmp_path: Path, monkeypatch: py
     assert bus.calls == [] and bus.token_calls == 0 and team.signals == []
 
 
+async def test_delivery_is_written_to_the_team_outputs_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    outputs = tmp_path / "team-workspace" / "outputs"
+    context_block = TEAM_CONTEXT.replace("</team-context>", f"- 最终产物目录: `{outputs}`\n</team-context>")
+    async with FakeBus() as bus:
+        bus.scripts = [run()]
+        team = FakeTeam(TASK)
+        harness = make(bus, tmp_path, monkeypatch, team=team)
+        await harness.start(context())
+        await run_turn(harness, context_block)  # announces the directory, hands over nothing
+        await run_turn(harness, HANDOFF)
+        await harness.stop()
+    written = outputs / "task-1-material.md"
+    assert written.read_text(encoding="utf-8") == "# 应收账款分析\n\n收到：你好。\n"
+    [(_, summary, note)] = team.completed
+    assert summary == "收到：你好。" and note.startswith(f"交付文件：`{written}`\n\n收到：你好。")
+
+
 async def test_handoff_for_a_task_no_longer_ours_is_ignored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async with FakeBus() as bus:
         team = FakeTeam()  # the board has nothing open for this member (done, revoked, ...)
