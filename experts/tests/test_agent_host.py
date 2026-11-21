@@ -209,3 +209,23 @@ def test_executor_fails_task_when_role_raises():
 @pytest.mark.parametrize("state", [TaskState.TASK_STATE_COMPLETED])
 def test_task_state_names(state):
     assert TaskState.Name(state) == "TASK_STATE_COMPLETED"
+
+
+def test_model_request_is_retried_when_the_connection_fails(monkeypatch):
+    import httpx
+    from expertbus_expert import llm
+
+    monkeypatch.setattr(llm, "CONNECT_RETRY_DELAYS", (0.0, 0.0))
+    calls = {"n": 0}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise httpx.ConnectError("proxy blip", request=request)
+        sse = 'data: {"choices":[{"delta":{"content":"好"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+        return httpx.Response(200, content=sse.encode(), headers={"content-type": "text/event-stream"})
+
+    model = llm.ChatModel(llm.ModelSettings(base_url="http://model", api_key="k", model="m"))
+    model.client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    out = collect(model.stream([{"role": "user", "content": "q"}]))
+    assert calls["n"] == 2 and ("text", "好") in out

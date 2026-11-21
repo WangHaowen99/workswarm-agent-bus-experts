@@ -6,6 +6,7 @@ logged or put into an event. Model traffic uses the system proxy (trust_env).
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import time
@@ -16,6 +17,7 @@ from typing import Any, AsyncIterator, Callable
 
 import httpx
 
+CONNECT_RETRY_DELAYS = (2.0, 5.0, 10.0)  # seconds before each retry of a request whose connection failed
 MODELS_ENV = Path(os.environ.get("EXPERT_BUS_MODELS_ENV", Path.home() / ".config/expert-bus/models.env"))
 
 
@@ -80,33 +82,43 @@ class ChatModel:
         calls: dict[int, dict[str, str]] = {}
         finish, usage = None, None
         headers = {"Authorization": "Bearer " + self.settings.api_key}
-        async with self.client.stream("POST", self.settings.base_url + "/chat/completions", json=body,
-                                      headers=headers) as resp:
-            if resp.status_code != 200:
-                detail = (await resp.aread()).decode("utf-8", "replace")[:300]
-                raise ModelError(f"model HTTP {resp.status_code}: {detail}")
-            async for line in resp.aiter_lines():
-                if not line.startswith("data:"):
-                    continue
-                data = line[5:].strip()
-                if data == "[DONE]":
-                    break
-                chunk = json.loads(data)
-                if chunk.get("usage"):
-                    usage = chunk["usage"]
-                for choice in chunk.get("choices") or []:
-                    delta = choice.get("delta") or {}
-                    if delta.get("reasoning_content"):
-                        yield "reasoning", delta["reasoning_content"]
-                    if delta.get("content"):
-                        yield "text", delta["content"]
-                    for tc in delta.get("tool_calls") or []:
-                        slot = calls.setdefault(tc.get("index", 0), {"id": "", "name": "", "arguments": ""})
-                        slot["id"] = tc.get("id") or slot["id"]
-                        fn = tc.get("function") or {}
-                        slot["name"] += fn.get("name") or ""
-                        slot["arguments"] += fn.get("arguments") or ""
-                    finish = choice.get("finish_reason") or finish
+        for attempt in range(len(CONNECT_RETRY_DELAYS) + 1):
+            started = False
+            try:
+                async with self.client.stream("POST", self.settings.base_url + "/chat/completions", json=body,
+                                              headers=headers) as resp:
+                    started = True
+                    if resp.status_code != 200:
+                        detail = (await resp.aread()).decode("utf-8", "replace")[:300]
+                        raise ModelError(f"model HTTP {resp.status_code}: {detail}")
+                    async for line in resp.aiter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        data = line[5:].strip()
+                        if data == "[DONE]":
+                            break
+                        chunk = json.loads(data)
+                        if chunk.get("usage"):
+                            usage = chunk["usage"]
+                        for choice in chunk.get("choices") or []:
+                            delta = choice.get("delta") or {}
+                            if delta.get("reasoning_content"):
+                                yield "reasoning", delta["reasoning_content"]
+                            if delta.get("content"):
+                                yield "text", delta["content"]
+                            for tc in delta.get("tool_calls") or []:
+                                slot = calls.setdefault(tc.get("index", 0), {"id": "", "name": "", "arguments": ""})
+                                slot["id"] = tc.get("id") or slot["id"]
+                                fn = tc.get("function") or {}
+                                slot["name"] += fn.get("name") or ""
+                                slot["arguments"] += fn.get("arguments") or ""
+                            finish = choice.get("finish_reason") or finish
+                break
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                # the connection never opened (proxy or network blip): nothing was streamed yet, so retry
+                if started or attempt == len(CONNECT_RETRY_DELAYS):
+                    raise
+                await asyncio.sleep(CONNECT_RETRY_DELAYS[attempt])
         if calls:
             yield "tool_calls", [calls[k] for k in sorted(calls)]
         yield "done", {"finish": finish, "usage": usage}
