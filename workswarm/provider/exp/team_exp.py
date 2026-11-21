@@ -11,7 +11,7 @@ for it, the second depending on the first. Expected: the first input
 tool_call / tool_result / llm_output chunks tagged with the member, both tasks
 end completed by the member, and the second brief carries the first delivery.
 
-Needs AGENTBUS_CALLER_CONFIG (defaults to demos/expert-bus/.local/bus/caller.json),
+Needs AGENTBUS_CALLER_CONFIG (defaults to .local/bus/caller.json),
 the running bus and demo-expert. Writes $TMPDIR/agentbus-exp/<mode>.json.
 """
 

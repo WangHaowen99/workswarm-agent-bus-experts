@@ -33,7 +33,7 @@ from openjiuwen.harness_protocol import (
 
 from agentbus_harness import AgentBusConfig, AgentBusHarness
 
-DEMO = Path(__file__).resolve().parents[4]  # demos/expert-bus
+DEMO = Path(__file__).resolve().parents[4]  # repository root
 CALLER = DEMO / ".local/bus/caller.json"
 pytestmark = [
     pytest.mark.integration,

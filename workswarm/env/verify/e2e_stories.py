@@ -5,7 +5,7 @@
     /tmp/pwvenv/bin/python e2e_stories.py story2 [--record]  # saved team, chart stopped → readiness → visualizer
     /tmp/pwvenv/bin/python e2e_stories.py teams              # the saved team: plugin drawer + native 专家团
 
-Screenshots (and the screen recording with --record) go to demos/expert-bus/.local/e2e/<story>/;
+Screenshots (and the screen recording with --record) go to .local/e2e/<story>/;
 timeline.json there lists each key moment with its time since the message was sent.
 story1 ends by saving the explored team as 年报经营分析团 (the card's 保存为专家团); story2 stops the
 chart expert first (POST /api/stop) and starts from the native 专家团 (专家管理 → 我的专家 → 专家团 → 使用).

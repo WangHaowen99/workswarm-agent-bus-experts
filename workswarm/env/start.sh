@@ -4,7 +4,7 @@
 #   start.sh             reuse the existing frontend build
 #   start.sh --rebuild   rebuild the frontend first
 #
-# Data lives in $SWARM_HOME (demos/expert-bus/.local/workswarm-home), the model
+# Data lives in $SWARM_HOME (.local/workswarm-home), the model
 # comes from ~/.config/expert-bus/models.env, openjiuwen runs from $CORE_SRC.
 set -euo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"

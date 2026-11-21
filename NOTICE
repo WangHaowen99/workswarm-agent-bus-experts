@@ -1,0 +1,15 @@
+workswarm-agent-bus-experts
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party material:
+
+- Avatar images (workswarm/plugin/app/public/img, workswarm/plugin/frontend/dist/img,
+  docs/design/img, and the PNG data URIs inlined in service/cards/*.html) are
+  rasterized from the member avatars of openJiuwen jiuwenswarm
+  (jiuwenswarm/channels/web/frontend/src/assets), Apache License 2.0.
+- The patches under patches/jiuwenswarm and patches/agent-core modify openJiuwen
+  jiuwenswarm and openJiuwen agent-core, both Apache License 2.0.
+- The Agent Bus jars (RDC, Gateway) and the Loop Forest library are built from
+  openJiuwen agent-solution (Apache License 2.0) and are not redistributed here.
+- Annual report data is not included; experts/data/build_index.py builds an
+  index from a copy of the public report that you download yourself.

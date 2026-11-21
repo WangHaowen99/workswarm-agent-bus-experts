@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-DEMO_ROOT = Path(__file__).resolve().parents[2]  # demos/expert-bus
+DEMO_ROOT = Path(__file__).resolve().parents[2]  # repository root
 SERVICE_ROOT = DEMO_ROOT / "service"
 
 

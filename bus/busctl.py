@@ -1,6 +1,6 @@
 """Provision and inspect the expert-bus Agent Bus (Keycloak realm, RDC, Gateway).
 
-Secrets live in demos/expert-bus/.local/bus (git-ignored). Model credentials are
+Secrets live in .local/bus (git-ignored). Model credentials are
 never read here. Local URLs bypass HTTP proxies on purpose: a system proxy would
 otherwise intercept 127.0.0.1 traffic.
 

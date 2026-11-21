@@ -1,7 +1,7 @@
 # expert-bus 接口约定（各组件之间唯一的契约）
 
 改这里的任何一项，都要同步所有使用方。UI 与动画以效果图为准：
-`~/work/aha-issues/drafts-1120/mockup-team/`（`team.png`、`task.png`、`experts.png`、`experts-detail.png`、`team-saved.png`、`discover.html/gif`、`launch.html/gif`、`run.html/gif`；HTML 里的样式和时间线逻辑可直接迁移）。
+`docs/design/`（`team.png`、`task.png`、`experts.png`、`experts-detail.png`、`team-saved.png`、`discover.html/gif`、`launch.html/gif`、`run.html/gif`；HTML 里的样式和时间线逻辑可直接迁移）。
 
 ## 0. 进程与端口（本机开发）
 
@@ -14,7 +14,7 @@
 | 节点代理 | 不监听端口 | `node/`，主动连服务 |
 | WorkSwarm（源码运行） | 由 WorkSwarm 环境脚本决定，避开以上端口 | `workswarm/` 下的插件、成员插件、补丁 |
 
-配置文件（都在 `demos/expert-bus/.local/`，不进 git）：
+配置文件（都在仓库根目录的 `.local/`，不进 git）：
 - `bus/expert.json`：`rdc_url, registry_token, tenant`（专家、节点代理用）。
 - `bus/caller.json`：上面三项 + `gateway_url, token_url, client_id, client_secret, subject`（服务、成员插件、招募官用）。
 - 模型：`~/.config/expert-bus/models.env`，键 `MODEL_BASE_URL, MODEL_API_KEY, MODEL_NAME`（OpenAI 兼容，`/chat/completions`）。不得写入仓库或日志。
