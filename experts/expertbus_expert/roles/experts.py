@@ -38,6 +38,7 @@ class Spec:
     pre: list[str] = field(default_factory=list)  # deterministic tools run on the draft before the model
     publisher: str = PUBLISHER
     thinking: int | None = 600                    # reasoning budget per turn (tokens); 0 = none
+    latest_year_only: bool = False                # query_metrics always gets the report year only (no prior year)
 
 
 ANALYST_TOOLS = ["query_metrics", "search_pages", "get_page"]
@@ -66,7 +67,7 @@ SPECS: dict[str, Spec] = {
          ("headline-metrics", "核心指标解读", "解读营收、利润等核心指标")],
         ["query_metrics"],
         "只调用一次 query_metrics 取当年数据，然后用不超过三条要点给出结论，每条一句话。不计算同比，不读原文页，不解释原因。",
-        max_iters=1, max_tokens=500, temperature=0.5, publisher="洞见数据工作室", thinking=0),
+        max_iters=1, max_tokens=500, temperature=0.5, publisher="洞见数据工作室", thinking=0, latest_year_only=True),
     "risk-analyst": Spec(
         "风险分析专家", "分析", "Team-4", "分析资产质量与风险抵补能力，指出风险变化与来源。",
         [("asset-quality", "资产质量分析", "不良贷款率、不良余额、关注类贷款的变化"),
@@ -223,7 +224,7 @@ class ReportExpert(Role):
             messages += [{"role": "tool", "tool_call_id": cid, "content": for_model(result)}
                          for cid, _, _, result in calls]
         text: list[str] = []
-        async for ev in run_agent(self.model, messages, self.toolbox.schemas(s.tools), self.toolbox.call,
+        async for ev in run_agent(self.model, messages, self.toolbox.schemas(s.tools), self.call_tool,
                                   for_stream, for_model, max_iters=s.max_iters, temperature=s.temperature,
                                   max_tokens=s.max_tokens, thinking=s.thinking, sink=sink):
             if ev["type"] == "text":
@@ -231,6 +232,12 @@ class ReportExpert(Role):
             yield ev
         answer = "".join(text).strip()
         yield {"type": "final", "text": answer, "result": self.result(answer, sink)}
+
+    def call_tool(self, name: str, args: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
+        if self.spec.latest_year_only and name == "query_metrics":
+            # this expert reads the report year only, so it can never state a year-over-year change
+            args = {**args, "years": [int(self.toolbox.index.period)]}
+        return self.toolbox.call(name, args)
 
     def result(self, answer: str, sink: list[tuple[str, dict[str, Any], dict[str, Any]]]) -> dict[str, Any]:
         pages = sorted({p for _, _, ps in citations(answer) for p in ps})
