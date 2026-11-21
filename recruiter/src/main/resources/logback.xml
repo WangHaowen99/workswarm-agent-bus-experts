@@ -1,0 +1,18 @@
+<configuration>
+    <appender name="OUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{HH:mm:ss.SSS} %-5level [%thread] %logger{20} - %msg%n</pattern>
+        </encoder>
+    </appender>
+    <!-- agent-core logs request parameters at debug level; keep it quiet so prompts and keys never reach the log -->
+    <logger name="com.openjiuwen" level="WARN"/>
+    <!-- agent-core's per-call event loggers -->
+    <logger name="agent" level="WARN"/>
+    <logger name="llm" level="WARN"/>
+    <logger name="tool" level="WARN"/>
+    <logger name="common" level="WARN"/>
+    <logger name="io.modelcontextprotocol" level="WARN"/>
+    <root level="INFO">
+        <appender-ref ref="OUT"/>
+    </root>
+</configuration>
