@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { width: 1440px; height: 900px; font-family: "PingFang SC", -apple-system, sans-serif; color: #1a1a1a; background: #fff; display: flex; overflow: hidden; font-size: 14px; position: relative; }
+  .rail { width: 72px; background: #f7f7f8; border-right: 1px solid #ececec; display: flex; flex-direction: column; align-items: center; padding-top: 18px; gap: 10px; }
+  .rail .logo { width: 32px; height: 32px; margin-bottom: 14px; }
+  .rail .logo img { width: 32px; height: 32px; }
+  .rail .it { width: 48px; height: 48px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 10px; color: #444; gap: 3px; }
+  .rail .it.on { background: #e9e9ec; }
+  .rail .ico { width: 16px; height: 16px; border: 1.6px solid #333; border-radius: 50%; }
+
+  .main { flex: 1; padding: 36px 48px; display: flex; flex-direction: column; }
+  h1 { font-size: 24px; font-weight: 600; margin-bottom: 26px; }
+  .tabs { display: flex; align-items: center; gap: 32px; border-bottom: 1px solid #f0f0f0; margin-bottom: 22px; }
+  .tabs div { font-size: 16px; color: #555; padding-bottom: 10px; }
+  .tabs div.on { color: #111; font-weight: 600; border-bottom: 2.5px solid #111; }
+  .tabs .n { display: inline-block; margin-left: 6px; font-size: 12px; color: #1b8a5a; background: #e3f5ec; border-radius: 8px; padding: 0 6px; font-weight: 500; vertical-align: 2px; }
+  .tabs .sp { flex: 1; }
+  .search { width: 300px; height: 34px; border: 1px solid #e3e3e3; border-radius: 8px; padding: 0 12px; display: flex; align-items: center; color: #aaa; font-size: 13px; margin-bottom: 8px; }
+
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .card { border: 1px solid #e8e8e8; border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-height: 172px; }
+  .card.sel { border-color: #9db8f0; box-shadow: 0 0 0 3px #eef3fe; }
+  .card.off { background: #fafafa; }
+  .card .top { display: flex; align-items: center; gap: 12px; }
+  .avw { position: relative; width: 40px; height: 40px; flex-shrink: 0; }
+  .avw img { width: 40px; height: 40px; border-radius: 50%; }
+  .dot { position: absolute; right: 0; bottom: 0; width: 11px; height: 11px; border-radius: 50%; border: 2px solid #fff; background: #22a06b; }
+  .dot.off { background: #b8b8b8; }
+  .card.off .avw img { filter: grayscale(1); opacity: .5; }
+  .card .nm { flex: 1; min-width: 0; }
+  .card .nm .a { font-size: 15px; font-weight: 600; }
+  .card.off .nm .a { color: #999; }
+  .card .nm .b { font-size: 11.5px; color: #a0a0a0; margin-top: 2px; }
+  .pill { font-size: 12px; padding: 2px 8px; border-radius: 7px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .pill.on { background: #e3f5ec; color: #1b8a5a; }
+  .pill.part { background: #fff3e0; color: #b26a00; }
+  .pill.off { background: #f0f0f2; color: #999; }
+  .desc { font-size: 12.5px; color: #666; line-height: 1.6; }
+  .card.off .desc { color: #aaa; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+  .chip { font-size: 12px; padding: 3px 9px; border-radius: 7px; background: #f3f3f5; color: #444; }
+  .card.off .chip { color: #aaa; }
+
+  /* drawer */
+  .mask { position: absolute; inset: 0; background: rgba(0,0,0,.18); }
+  .drawer { position: absolute; top: 0; right: 0; bottom: 0; width: 460px; background: #fff; box-shadow: -8px 0 24px rgba(0,0,0,.08); padding: 26px 28px; display: flex; flex-direction: column; gap: 18px; }
+  .drawer .hd { display: flex; align-items: center; gap: 14px; }
+  .drawer .hd .avw, .drawer .hd .avw img { width: 52px; height: 52px; }
+  .drawer .hd .nm .a { font-size: 19px; font-weight: 600; }
+  .drawer .hd .nm .b { font-size: 12px; color: #a0a0a0; margin-top: 3px; }
+  .drawer .x { margin-left: auto; color: #999; font-size: 20px; align-self: flex-start; }
+  .sec { font-size: 13px; color: #999; margin-bottom: -8px; }
+  .skills { display: flex; flex-direction: column; border: 1px solid #ececec; border-radius: 12px; }
+  .skill { padding: 11px 14px; border-top: 1px solid #f2f2f2; }
+  .skill:first-child { border-top: none; }
+  .skill .s1 { font-size: 13.5px; font-weight: 600; }
+  .skill .s2 { font-size: 12.5px; color: #777; margin-top: 3px; line-height: 1.55; }
+  .inst { display: flex; flex-direction: column; gap: 8px; }
+  .ins { border: 1px solid #ececec; border-radius: 12px; padding: 11px 14px; display: flex; flex-direction: column; gap: 5px; }
+  .ins.off { background: #fafafa; }
+  .ins .r1 { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 500; }
+  .ins .r1 .d { width: 8px; height: 8px; border-radius: 50%; background: #22a06b; }
+  .ins.off .r1 .d { background: #b8b8b8; }
+  .ins.off .r1 { color: #999; }
+  .ins .r1 .sp { flex: 1; }
+  .ins .r1 .h { font-size: 12px; color: #999; font-weight: 400; }
+  .ins .r2 { font-size: 12.5px; color: #666; padding-left: 16px; }
+  .ins .r2 b { font-weight: 500; color: #2463d6; }
+  .hide { display: none !important; }
+</style>
+</head>
+<body>
+  <div class="rail">
+    <div class="logo"><img src="img/logo.svg"></div>
+    <div class="it"><div class="ico"></div>任务</div>
+    <div class="it on"><div class="ico"></div>专家</div>
+    <div class="it"><div class="ico"></div>技能</div>
+    <div class="it"><div class="ico"></div>扩展</div>
+    <div class="it"><div class="ico"></div>设置</div>
+  </div>
+
+  <div class="main">
+    <h1>专家管理</h1>
+    <div class="tabs">
+      <div>专家广场</div><div>专家团广场</div><div>我的专家</div><div class="on">在线专家<span class="n">9</span></div>
+      <span class="sp"></span><div class="search">搜索专家或任务</div>
+    </div>
+
+    <div class="grid">
+      <div class="card"><div class="top"><div class="avw"><img src="img/Team-2.png"><i class="dot"></i></div><div class="nm"><div class="a">资料专家</div><div class="b">@material</div></div><span class="pill on">1/1 在线</span></div>
+        <div class="desc">导入年报和公告，按页建索引，查指标并给出原文页码。</div>
+        <div class="chips"><span class="chip">资料导入</span><span class="chip">指标查询</span><span class="chip">原文定位</span></div></div>
+
+      <div class="card"><div class="top"><div class="avw"><img src="img/Team-3.png"><i class="dot"></i></div><div class="nm"><div class="a">财务分析专家</div><div class="b">@finance-analyst</div></div><span class="pill on">2/2 在线</span></div>
+        <div class="desc">分析盈利能力、收入结构和净息差变化。</div>
+        <div class="chips"><span class="chip">盈利分析</span><span class="chip">净息差拆解</span><span class="chip">收入结构</span></div></div>
+
+      <div class="card"><div class="top"><div class="avw"><img src="img/Team-4.png"><i class="dot"></i></div><div class="nm"><div class="a">风险分析专家</div><div class="b">@risk-analyst</div></div><span class="pill on">1/1 在线</span></div>
+        <div class="desc">分析资产质量、不良生成和拨备覆盖。</div>
+        <div class="chips"><span class="chip">资产质量</span><span class="chip">不良率分析</span><span class="chip">拨备覆盖</span></div></div>
+
+      <div class="card sel" id="capital"><div class="top"><div class="avw"><img src="img/Team-5.png"><i class="dot"></i></div><div class="nm"><div class="a">资本分析专家</div><div class="b">@capital-analyst</div></div><span class="pill part">1/2 在线</span></div>
+        <div class="desc">分析资本充足水平、风险加权资产和分红安排。</div>
+        <div class="chips"><span class="chip">资本充足率</span><span class="chip">风险加权资产</span><span class="chip">分红政策</span></div></div>
+
+      <div class="card"><div class="top"><div class="avw"><img src="img/Team-6.png"><i class="dot"></i></div><div class="nm"><div class="a">图表专家</div><div class="b">@chart</div></div><span class="pill on">1/1 在线</span></div>
+        <div class="desc">把指标做成表格和图表，数据来源可追溯。</div>
+        <div class="chips"><span class="chip">表格生成</span><span class="chip">趋势图</span><span class="chip">结构图</span></div></div>
+
+      <div class="card"><div class="top"><div class="avw"><img src="img/Team-2.png"><i class="dot"></i></div><div class="nm"><div class="a">写作专家</div><div class="b">@writer</div></div><span class="pill on">2/2 在线</span></div>
+        <div class="desc">按章节模板成稿，每个数字都带引用。</div>
+        <div class="chips"><span class="chip">章节成稿</span><span class="chip">定向修订</span></div></div>
+
+      <div class="card"><div class="top"><div class="avw"><img src="img/Team-3.png"><i class="dot"></i></div><div class="nm"><div class="a">数值核验员</div><div class="b">@numeric-checker</div></div><span class="pill on">1/1 在线</span></div>
+        <div class="desc">按规则 N1–N7 核对正文数值，不调模型。</div>
+        <div class="chips"><span class="chip">数值一致</span><span class="chip">口径核对</span><span class="chip">单位换算</span></div></div>
+
+      <div class="card"><div class="top"><div class="avw"><img src="img/Team-4.png"><i class="dot"></i></div><div class="nm"><div class="a">引用核验员</div><div class="b">@citation-checker</div></div><span class="pill on">1/1 在线</span></div>
+        <div class="desc">按规则 C1–C2 检查引用是否支撑论断。</div>
+        <div class="chips"><span class="chip">引用支撑</span><span class="chip">主体归属</span></div></div>
+
+      <div class="card"><div class="top"><div class="avw"><img src="img/Team-6.png"><i class="dot"></i></div><div class="nm"><div class="a">主编</div><div class="b">@editor-in-chief</div></div><span class="pill on">1/1 在线</span></div>
+        <div class="desc">统稿并复核结论，交付前汇总核验结果。</div>
+        <div class="chips"><span class="chip">统稿</span><span class="chip">交付复核</span></div></div>
+
+      <div class="card off"><div class="top"><div class="avw"><img src="img/Team-5.png"><i class="dot off"></i></div><div class="nm"><div class="a">披露专家</div><div class="b">@disclosure-officer</div></div><span class="pill off">0/1 在线</span></div>
+        <div class="desc">核对监管要求的披露项是否齐全。</div>
+        <div class="chips"><span class="chip">披露清单</span><span class="chip">合规用语</span></div></div>
+    </div>
+  </div>
+
+  <div id="detail" class="hide">
+    <div class="mask"></div>
+    <div class="drawer">
+      <div class="hd"><div class="avw"><img src="img/Team-5.png"><i class="dot"></i></div><div class="nm"><div class="a">资本分析专家</div><div class="b">@capital-analyst</div></div><span class="pill part" style="align-self:center">1/2 在线</span><span class="x">×</span></div>
+      <div class="desc" style="font-size:13.5px">分析资本充足水平、风险加权资产和分红安排。</div>
+      <div class="sec">能完成的任务</div>
+      <div class="skills">
+        <div class="skill"><div class="s1">资本充足率</div><div class="s2">核心一级、一级、总资本充足率及同比变化，对照监管下限。</div></div>
+        <div class="skill"><div class="s1">风险加权资产</div><div class="s2">拆分信用、市场、操作风险加权资产，解释增减原因。</div></div>
+        <div class="skill"><div class="s1">分红政策</div><div class="s2">分红总额、派息率和对资本的影响。</div></div>
+      </div>
+      <div class="sec">实例</div>
+      <div class="inst">
+        <div class="ins"><div class="r1"><i class="d"></i>capital-analyst-b<span class="sp"></span><span class="h">心跳 3 秒前</span></div><div class="r2">正在执行 <b>工行 2025 年报 · 资本充足与分红</b></div></div>
+        <div class="ins off"><div class="r1"><i class="d"></i>capital-analyst-a<span class="sp"></span><span class="h">19:41 起无心跳</span></div><div class="r2">离线</div></div>
+      </div>
+    </div>
+  </div>
+<script>
+  if (location.hash === '#detail') document.getElementById('detail').classList.remove('hide');
+</script>
+</body>
+</html>

@@ -1,0 +1,119 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { width: 1440px; height: 900px; font-family: "PingFang SC", -apple-system, sans-serif; color: #1a1a1a; background: #fff; display: flex; overflow: hidden; font-size: 14px; position: relative; }
+  .rail { width: 72px; background: #f7f7f8; border-right: 1px solid #ececec; display: flex; flex-direction: column; align-items: center; padding-top: 18px; gap: 10px; }
+  .rail .logo { width: 32px; height: 32px; margin-bottom: 14px; }
+  .rail .logo img { width: 32px; height: 32px; }
+  .rail .it { width: 48px; height: 48px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 10px; color: #444; gap: 3px; }
+  .rail .it.on { background: #e9e9ec; }
+  .rail .ico { width: 16px; height: 16px; border: 1.6px solid #333; border-radius: 50%; }
+
+  .main { flex: 1; padding: 36px 48px; display: flex; flex-direction: column; }
+  h1 { font-size: 24px; font-weight: 600; margin-bottom: 26px; }
+  .tabs { display: flex; align-items: center; gap: 32px; border-bottom: 1px solid #f0f0f0; margin-bottom: 22px; }
+  .tabs div { font-size: 16px; color: #555; padding-bottom: 10px; }
+  .tabs div.on { color: #111; font-weight: 600; border-bottom: 2.5px solid #111; }
+  .tabs .n { display: inline-block; margin-left: 6px; font-size: 12px; color: #1b8a5a; background: #e3f5ec; border-radius: 8px; padding: 0 6px; font-weight: 500; vertical-align: 2px; }
+  .tabs .sp { flex: 1; }
+  .search { width: 300px; height: 34px; border: 1px solid #e3e3e3; border-radius: 8px; padding: 0 12px; display: flex; align-items: center; color: #aaa; font-size: 13px; margin-bottom: 8px; }
+
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .card { border: 1px solid #e8e8e8; border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-height: 172px; }
+  .card.sel { border-color: #9db8f0; box-shadow: 0 0 0 3px #eef3fe; }
+  .card.off { background: #fafafa; }
+  .card .top { display: flex; align-items: center; gap: 12px; }
+  .avw { position: relative; width: 40px; height: 40px; flex-shrink: 0; }
+  .avw img { width: 40px; height: 40px; border-radius: 50%; }
+  .dot { position: absolute; right: 0; bottom: 0; width: 11px; height: 11px; border-radius: 50%; border: 2px solid #fff; background: #22a06b; }
+  .dot.off { background: #b8b8b8; }
+  .card.off .avw img { filter: grayscale(1); opacity: .5; }
+  .card .nm { flex: 1; min-width: 0; }
+  .card .nm .a { font-size: 15px; font-weight: 600; }
+  .card.off .nm .a { color: #999; }
+  .card .nm .b { font-size: 11.5px; color: #a0a0a0; margin-top: 2px; }
+  .pill { font-size: 12px; padding: 2px 8px; border-radius: 7px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .pill.on { background: #e3f5ec; color: #1b8a5a; }
+  .pill.part { background: #fff3e0; color: #b26a00; }
+  .pill.off { background: #f0f0f2; color: #999; }
+  .desc { font-size: 12.5px; color: #666; line-height: 1.6; }
+  .card.off .desc { color: #aaa; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+  .chip { font-size: 12px; padding: 3px 9px; border-radius: 7px; background: #f3f3f5; color: #444; }
+  .card.off .chip { color: #aaa; }
+
+  /* drawer */
+  .mask { position: absolute; inset: 0; background: rgba(0,0,0,.18); }
+  .drawer { position: absolute; top: 0; right: 0; bottom: 0; width: 460px; background: #fff; box-shadow: -8px 0 24px rgba(0,0,0,.08); padding: 26px 28px; display: flex; flex-direction: column; gap: 18px; }
+  .drawer .hd { display: flex; align-items: center; gap: 14px; }
+  .drawer .hd .avw, .drawer .hd .avw img { width: 52px; height: 52px; }
+  .drawer .hd .nm .a { font-size: 19px; font-weight: 600; }
+  .drawer .hd .nm .b { font-size: 12px; color: #a0a0a0; margin-top: 3px; }
+  .drawer .x { margin-left: auto; color: #999; font-size: 20px; align-self: flex-start; }
+  .sec { font-size: 13px; color: #999; margin-bottom: -8px; }
+  .skills { display: flex; flex-direction: column; border: 1px solid #ececec; border-radius: 12px; }
+  .skill { padding: 11px 14px; border-top: 1px solid #f2f2f2; }
+  .skill:first-child { border-top: none; }
+  .skill .s1 { font-size: 13.5px; font-weight: 600; }
+  .skill .s2 { font-size: 12.5px; color: #777; margin-top: 3px; line-height: 1.55; }
+  .inst { display: flex; flex-direction: column; gap: 8px; }
+  .ins { border: 1px solid #ececec; border-radius: 12px; padding: 11px 14px; display: flex; flex-direction: column; gap: 5px; }
+  .ins.off { background: #fafafa; }
+  .ins .r1 { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 500; }
+  .ins .r1 .d { width: 8px; height: 8px; border-radius: 50%; background: #22a06b; }
+  .ins.off .r1 .d { background: #b8b8b8; }
+  .ins.off .r1 { color: #999; }
+  .ins .r1 .sp { flex: 1; }
+  .ins .r1 .h { font-size: 12px; color: #999; font-weight: 400; }
+  .ins .r2 { font-size: 12.5px; color: #666; padding-left: 16px; }
+  .ins .r2 b { font-weight: 500; color: #2463d6; }
+  .hide { display: none !important; }
+
+  .subtabs { display: flex; gap: 8px; margin: -6px 0 18px; }
+  .subtabs div { font-size: 13px; padding: 5px 14px; border-radius: 8px; color: #666; background: #f3f3f5; }
+  .subtabs div.on { background: #111; color: #fff; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; width: 900px; }
+  .tcard { border: 1px solid #e8e8e8; border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-height: 168px; }
+  .tcard.sel { border-color: #9db8f0; box-shadow: 0 0 0 3px #eef3fe; }
+  .tcard .top { display: flex; align-items: center; gap: 12px; }
+  .tcard .ic { width: 40px; height: 40px; border-radius: 50%; }
+  .tcard .nm { flex: 1; font-size: 15px; font-weight: 600; white-space: nowrap; }
+  .stack { display: flex; margin-top: auto; }
+  .stack img { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; margin-left: -7px; }
+  .stack img:first-child { margin-left: 0; }
+  .station { display: flex; gap: 12px; padding: 9px 0; border-top: 1px solid #f2f2f2; }
+  .station:first-child { border-top: none; }
+  .station .lb { width: 34px; font-size: 12.5px; color: #999; padding-top: 7px; flex-shrink: 0; }
+  .station .ms { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+  .mrow { display: flex; align-items: center; gap: 10px; }
+  .mrow .avw, .mrow .avw img { width: 30px; height: 30px; }
+  .mrow .n { flex: 1; font-size: 13.5px; font-weight: 500; }
+  .mrow .why { font-size: 11.5px; color: #999; font-weight: 400; margin-left: 6px; }
+  .members { border: 1px solid #ececec; border-radius: 12px; padding: 4px 14px; }
+  .acts { display: flex; gap: 10px; margin-top: auto; }
+  .btn { flex: 1; text-align: center; padding: 10px 0; border-radius: 10px; font-size: 14px; border: 1px solid #ddd; color: #333; }
+  .btn.pri { background: #111; color: #fff; border-color: #111; }
+  .meta { font-size: 12px; color: #999; margin-top: -10px; }
+</style></head><body>
+  <div class="rail"><div class="logo"><img src="img/logo.svg"></div>
+    <div class="it"><div class="ico"></div>任务</div><div class="it on"><div class="ico"></div>专家</div>
+    <div class="it"><div class="ico"></div>技能</div><div class="it"><div class="ico"></div>扩展</div><div class="it"><div class="ico"></div>设置</div></div>
+  <div class="main">
+    <h1>专家管理</h1>
+    <div class="tabs"><div>专家广场</div><div>专家团广场</div><div class="on">我的专家</div><div>在线专家<span class="n">9</span></div><span class="sp"></span><div class="search">搜索我的专家团</div></div>
+    <div class="subtabs"><div>专家</div><div class="on">专家团</div></div>
+    <div class="grid3">
+      <div class="tcard sel"><div class="top"><img class="ic" src="img/teamleader.png"><span class="nm">年报经营分析团</span><span class="pill on">9/9 在线</span></div>
+        <div class="desc">银行年报经营分析章节：查数、分析、图表、写作、核验、主编。</div><div class="stack"><img src="img/Team-2.png"><img src="img/Team-3.png"><img src="img/Team-4.png"><img src="img/Team-5.png"><img src="img/Team-6.png"><img src="img/Team-2.png"><img src="img/Team-3.png"><img src="img/Team-4.png"><img src="img/Team-6.png"></div></div>
+      <div class="tcard"><div class="top"><img class="ic" src="img/Team-3.png"><span class="nm">PPT 生成专家团</span></div>
+        <div class="desc">从目标、受众和材料出发设计 PPT 叙事、页面与演讲提示。</div><div class="stack"><img src="img/Team-3.png"><img src="img/Team-4.png"><img src="img/Team-6.png"></div></div>
+    </div>
+  </div>
+  <div class="mask"></div>
+  <div class="drawer">
+    <div class="hd"><img src="img/teamleader.png" style="width:52px;height:52px;border-radius:50%"><div class="nm"><div class="a">年报经营分析团</div><div class="b">11-20 由 Loop Forest 探索生成</div></div><span class="x">×</span></div>
+    <div class="desc" style="font-size:13.5px">银行年报经营分析章节：查数、分析、图表、写作、核验、主编。</div>
+    <div class="sec">专家团成员</div>
+    <div class="members"><div class="station"><span class="lb">查数</span><div class="ms"><div class="mrow"><div class="avw"><img src="img/Team-2.png"><i class="dot"></i></div><span class="n">资料专家</span><span class="pill on">1/1 在线</span></div></div></div><div class="station"><span class="lb">分析</span><div class="ms"><div class="mrow"><div class="avw"><img src="img/Team-3.png"><i class="dot"></i></div><span class="n">财务分析专家<span class="why">两位候选中试答更准</span></span><span class="pill on">2/2 在线</span></div><div class="mrow"><div class="avw"><img src="img/Team-4.png"><i class="dot"></i></div><span class="n">风险分析专家</span><span class="pill on">1/1 在线</span></div><div class="mrow"><div class="avw"><img src="img/Team-5.png"><i class="dot"></i></div><span class="n">资本分析专家</span><span class="pill part">1/2 在线</span></div></div></div><div class="station"><span class="lb">图表</span><div class="ms"><div class="mrow"><div class="avw"><img src="img/Team-6.png"><i class="dot"></i></div><span class="n">图表专家</span><span class="pill on">1/1 在线</span></div></div></div><div class="station"><span class="lb">写作</span><div class="ms"><div class="mrow"><div class="avw"><img src="img/Team-2.png"><i class="dot"></i></div><span class="n">写作专家</span><span class="pill on">2/2 在线</span></div></div></div><div class="station"><span class="lb">核验</span><div class="ms"><div class="mrow"><div class="avw"><img src="img/Team-3.png"><i class="dot"></i></div><span class="n">数值核验员</span><span class="pill on">1/1 在线</span></div><div class="mrow"><div class="avw"><img src="img/Team-4.png"><i class="dot"></i></div><span class="n">引用核验员</span><span class="pill on">1/1 在线</span></div></div></div><div class="station"><span class="lb">主编</span><div class="ms"><div class="mrow"><div class="avw"><img src="img/Team-6.png"><i class="dot"></i></div><span class="n">主编</span><span class="pill on">1/1 在线</span></div></div></div></div>
+    <div class="acts"><div class="btn">重新探索</div><div class="btn pri">使用该专家团</div></div>
+  </div>
+</body></html>

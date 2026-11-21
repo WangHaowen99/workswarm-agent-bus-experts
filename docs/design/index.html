@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { width: 1440px; height: 900px; font-family: "PingFang SC", -apple-system, sans-serif; color: #1a1a1a; background: #fff; display: flex; overflow: hidden; font-size: 14px; }
+  .rail { width: 72px; background: #f7f7f8; border-right: 1px solid #ececec; display: flex; flex-direction: column; align-items: center; padding-top: 18px; gap: 10px; }
+  .rail .logo { width: 32px; height: 32px; margin-bottom: 14px; }
+  .rail .logo img { width: 32px; height: 32px; }
+  .rail .it { width: 48px; height: 48px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 10px; color: #444; gap: 3px; }
+  .rail .it.on { background: #e9e9ec; }
+  .rail .ico { width: 16px; height: 16px; border: 1.6px solid #333; border-radius: 50%; }
+
+  /* conversation */
+  .chat { width: 560px; display: flex; flex-direction: column; border-right: 1px solid #ececec; }
+  .chat .head { height: 56px; display: flex; align-items: center; padding: 0 24px; font-weight: 600; font-size: 15px; border-bottom: 1px solid #f0f0f0; }
+  .chat .body { flex: 1; overflow: hidden; padding: 20px 24px 0; display: flex; flex-direction: column; gap: 14px; }
+  .bubble { align-self: flex-end; max-width: 400px; background: #f1f1f3; border-radius: 14px; padding: 10px 14px; line-height: 1.6; }
+  .msg { display: flex; gap: 10px; }
+  .msg img.av { width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0; }
+  .msg .who { font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+  .msg .txt { line-height: 1.7; font-size: 13.5px; }
+  .msg ol { padding-left: 18px; margin-top: 4px; }
+  .msg li { margin: 1px 0; }
+  .msg li b { font-weight: 600; }
+  .tools { border: 1px solid #ececec; border-radius: 10px; margin-bottom: 8px; }
+  .tool { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; font-size: 12.5px; color: #333; border-top: 1px solid #f2f2f2; white-space: nowrap; overflow: hidden; }
+  .tool:first-child { border-top: none; }
+  .tool .w { width: 13px; height: 13px; border: 1.5px solid #888; border-radius: 3px; transform: rotate(45deg) scale(.75); flex-shrink: 0; }
+  .tool .n { font-weight: 500; }
+  .tool .sep { color: #ccc; }
+  .tool .a { color: #777; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  .tool .ok { color: #22a06b; font-size: 12px; }
+  .spin { width: 12px; height: 12px; border: 2px solid #d0d0d0; border-top-color: #555; border-radius: 50%; flex-shrink: 0; }
+  .tl { font-size: 12px; color: #8a8a8a; display: flex; align-items: center; gap: 8px; padding-left: 38px; }
+  .tl::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #c8c8c8; flex-shrink: 0; }
+  .tl.warn { color: #b26a00; }
+  .tl.warn::before { background: #f0a020; }
+  .tl b { color: #333; font-weight: 500; }
+  .tl.warn b { color: #8a5200; }
+  .input { margin: 12px 20px 18px; border: 1px solid #e6e6e6; border-radius: 16px; height: 96px; padding: 12px 14px; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 2px 10px rgba(0,0,0,.04); }
+  .input .ph { color: #aaa; font-size: 13px; }
+  .input .bar { display: flex; align-items: center; gap: 10px; font-size: 12px; color: #444; }
+  .chip { border-radius: 8px; padding: 3px 8px; background: #f3f3f5; }
+  .bar .sp { flex: 1; }
+  .send { width: 28px; height: 28px; border-radius: 50%; background: #ddd; }
+
+  /* team panel */
+  .team { flex: 1; display: flex; flex-direction: column; }
+  .team .tabs { height: 56px; display: flex; align-items: center; gap: 6px; padding: 0 16px; border-bottom: 1px solid #ececec; }
+  .tab { padding: 7px 14px; border-radius: 9px; font-size: 14px; color: #444; }
+  .tab.on { background: #ececef; color: #111; font-weight: 600; }
+  .tabs .sp { flex: 1; }
+  .tabs .ic { width: 28px; height: 28px; border-radius: 7px; border: 1.5px solid #bbb; transform: scale(.6); }
+  .cols { flex: 1; display: flex; overflow: hidden; }
+  .mlist { width: 268px; border-right: 1px solid #ececec; padding: 12px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .seg { display: flex; background: #f2f2f4; border-radius: 10px; padding: 3px; margin-bottom: 8px; }
+  .seg div { flex: 1; text-align: center; padding: 6px 0; border-radius: 8px; font-size: 13px; color: #888; }
+  .seg div.on { background: #fff; color: #111; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .m { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; }
+  .m.sel { background: #f1f1f3; }
+  .m .avw { position: relative; width: 32px; height: 32px; flex-shrink: 0; }
+  .m .avw img { width: 32px; height: 32px; border-radius: 50%; }
+  .dot { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid #fff; background: #22a06b; }
+  .dot.off { background: #b8b8b8; }
+  .m.offline .avw img { filter: grayscale(1); opacity: .5; }
+  .m .nm { flex: 1; min-width: 0; }
+  .m .nm .a { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .m.offline .nm .a { color: #999; }
+  .m .nm .b { font-size: 11.5px; color: #9a9a9a; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ring { width: 26px; height: 26px; flex-shrink: 0; position: relative; }
+  .ring svg { width: 26px; height: 26px; transform: rotate(-90deg); }
+  .ring span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 8.5px; color: #333; }
+  .st { font-size: 11.5px; color: #9a9a9a; flex-shrink: 0; }
+  .st.done { color: #22a06b; }
+
+  .detail { flex: 1; padding: 16px 22px; overflow: hidden; display: flex; flex-direction: column; gap: 12px; }
+  .detail .dh { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; }
+  .detail .dh .back { font-size: 18px; color: #555; font-weight: 400; }
+  .task { border: 1px solid #ececec; border-radius: 12px; padding: 12px 14px; display: flex; align-items: center; gap: 10px; }
+  .task .t { font-weight: 600; font-size: 13.5px; flex: 1; }
+  .badge { font-size: 11.5px; padding: 2px 8px; border-radius: 6px; background: #eaf3ff; color: #2463d6; }
+  .think { background: #fafafa; border-radius: 10px; padding: 10px 12px; font-size: 12.5px; color: #777; line-height: 1.7; }
+  .think .h { font-size: 12px; color: #999; margin-bottom: 4px; }
+  .out { font-size: 13.5px; line-height: 1.8; }
+  .out b { font-weight: 600; }
+  .cite { color: #2463d6; font-size: 12px; background: #eef4ff; border-radius: 4px; padding: 0 4px; margin-left: 2px; }
+  .caret { display: inline-block; width: 7px; height: 15px; background: #333; vertical-align: -2px; margin-left: 2px; }
+
+  /* task board view */
+  .board { flex: 1; padding: 18px 22px; display: flex; flex-direction: column; gap: 14px; }
+  .prog { border: 1px solid #ececec; border-radius: 12px; padding: 14px 16px; }
+  .prog .r1 { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 10px; }
+  .prog .r1 b { font-weight: 600; }
+  .pbar { height: 6px; background: #f0f0f2; border-radius: 3px; overflow: hidden; }
+  .pbar div { height: 100%; width: 11%; background: #2f6fe4; border-radius: 3px; }
+  .stage { display: flex; gap: 14px; }
+  .stage .no { width: 22px; height: 22px; border-radius: 50%; background: #f0f0f2; font-size: 11.5px; display: flex; align-items: center; justify-content: center; color: #666; flex-shrink: 0; margin-top: 10px; }
+  .stage .no.done { background: #e3f5ec; color: #22a06b; }
+  .stage .no.run { background: #eaf3ff; color: #2463d6; }
+  .stage .rows { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+  .row { display: flex; align-items: center; gap: 10px; border: 1px solid #ededed; border-radius: 10px; padding: 8px 12px; }
+  .row img { width: 22px; height: 22px; border-radius: 50%; }
+  .row .t { flex: 1; font-size: 13px; }
+  .row .t i { font-style: normal; color: #9a9a9a; font-size: 12px; margin-left: 6px; }
+  .pill { font-size: 11.5px; padding: 2px 8px; border-radius: 6px; background: #f2f2f4; color: #888; }
+  .pill.done { background: #e3f5ec; color: #1b8a5a; }
+  .pill.run { background: #eaf3ff; color: #2463d6; }
+  .pill.warn { background: #fff3e0; color: #b26a00; }
+  .row.redo { border-style: dashed; }
+  .row.redo .t { color: #999; text-decoration: line-through; }
+
+  .hide { display: none !important; }
+</style>
+</head>
+<body>
+  <div class="rail">
+    <div class="logo"><img src="img/logo.svg"></div>
+    <div class="it on"><div class="ico"></div>任务</div>
+    <div class="it"><div class="ico"></div>专家</div>
+    <div class="it"><div class="ico"></div>技能</div>
+    <div class="it"><div class="ico"></div>扩展</div>
+    <div class="it"><div class="ico"></div>设置</div>
+  </div>
+
+  <div class="chat">
+    <div class="head">工行 2025 年报 · 经营分析章节</div>
+    <div class="body">
+      <div class="bubble">编制工行 2025 年报的「经营分析」章节，交付前要过数值和引用核验。</div>
+      <div class="msg">
+        <img class="av" src="img/teamleader.png">
+        <div style="flex:1;min-width:0">
+          <div class="who">团队负责人</div>
+          <div class="tools">
+            <div class="tool"><div class="w"></div><span class="n">调用 find_online_experts</span><span class="sep">|</span><span class="a">年报编制 · Agent Bus 在线 10 位</span><span class="ok">✓</span></div>
+            <div class="tool"><div class="w"></div><span class="n">调用 spawn_member × 9</span><span class="sep">|</span><span class="a">资料、财务分析、风险分析、资本分析、图表…</span><span class="ok">✓</span></div>
+          </div>
+          <div class="txt">已从 Agent Bus 拉入 9 位在线专家，按六个工位推进：
+            <ol>
+              <li><b>查数</b> 资料专家</li>
+              <li><b>分析</b> 财务、风险、资本分析专家，并行</li>
+              <li><b>图表</b> 图表专家</li>
+              <li><b>写作</b> 写作专家</li>
+              <li><b>核验</b> 数值核验员、引用核验员</li>
+              <li><b>主编</b> 主编汇总，交你批准</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+      <div class="tl"><b>资料专家</b>完成「查数」· 42 项指标</div>
+      <div class="tl"><b>财务、风险、资本分析专家</b>开始「分析」</div>
+      <div class="tl warn"><b>资本分析专家 A</b>离线，已改派在线的<b>资本分析专家 B</b></div>
+    </div>
+    <div class="input">
+      <div class="ph">处理中，输入新指令可中断…</div>
+      <div class="bar"><span style="font-size:16px;color:#666">＋</span><span class="chip">集群模式</span><span class="sp"></span><span style="color:#666">deepseek-v4.1-flash</span><span class="send"></span></div>
+    </div>
+  </div>
+
+  <div class="team">
+    <div class="tabs">
+      <div class="tab" id="tabTask">任务</div><div class="tab on" id="tabTeam">团队</div>
+      <div class="sp"></div><div class="ic"></div><div class="ic"></div>
+    </div>
+
+    <div class="cols" id="viewTeam">
+      <div class="mlist">
+        <div class="seg"><div class="on">成员</div><div>子话题</div></div>
+        <div class="m"><div class="avw"><img src="img/teamleader.png"></div><div class="nm"><div class="a">团队负责人</div><div class="b">@team_leader</div></div><span class="st">等待</span></div>
+        <div class="m"><div class="avw"><img src="img/Team-2.png"><i class="dot"></i></div><div class="nm"><div class="a">资料专家</div><div class="b">@material</div></div><span class="st done">完成</span></div>
+        <div class="m sel"><div class="avw"><img src="img/Team-3.png"><i class="dot"></i></div><div class="nm"><div class="a">财务分析专家</div><div class="b">@finance-analyst</div></div>
+          <div class="ring"><svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" fill="none" stroke="#eee" stroke-width="2.5"/><circle cx="13" cy="13" r="11" fill="none" stroke="#2f6fe4" stroke-width="2.5" stroke-dasharray="69.1" stroke-dashoffset="27.6" stroke-linecap="round"/></svg><span>60%</span></div></div>
+        <div class="m"><div class="avw"><img src="img/Team-4.png"><i class="dot"></i></div><div class="nm"><div class="a">风险分析专家</div><div class="b">@risk-analyst</div></div>
+          <div class="ring"><svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" fill="none" stroke="#eee" stroke-width="2.5"/><circle cx="13" cy="13" r="11" fill="none" stroke="#2f6fe4" stroke-width="2.5" stroke-dasharray="69.1" stroke-dashoffset="38" stroke-linecap="round"/></svg><span>45%</span></div></div>
+        <div class="m"><div class="avw"><img src="img/Team-5.png"><i class="dot"></i></div><div class="nm"><div class="a">资本分析专家 B</div><div class="b">@capital-analyst</div></div>
+          <div class="ring"><svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" fill="none" stroke="#eee" stroke-width="2.5"/><circle cx="13" cy="13" r="11" fill="none" stroke="#2f6fe4" stroke-width="2.5" stroke-dasharray="69.1" stroke-dashoffset="55" stroke-linecap="round"/></svg><span>20%</span></div></div>
+        <div class="m offline"><div class="avw"><img src="img/Team-5.png"><i class="dot off"></i></div><div class="nm"><div class="a">资本分析专家 A</div><div class="b">@capital-analyst</div></div><span class="st">离线</span></div>
+        <div class="m"><div class="avw"><img src="img/Team-6.png"><i class="dot"></i></div><div class="nm"><div class="a">图表专家</div><div class="b">@chart</div></div><span class="st">等待</span></div>
+        <div class="m"><div class="avw"><img src="img/Team-2.png"><i class="dot"></i></div><div class="nm"><div class="a">写作专家</div><div class="b">@writer</div></div><span class="st">等待</span></div>
+        <div class="m"><div class="avw"><img src="img/Team-3.png"><i class="dot"></i></div><div class="nm"><div class="a">数值核验员</div><div class="b">@numeric-checker</div></div><span class="st">等待</span></div>
+        <div class="m"><div class="avw"><img src="img/Team-4.png"><i class="dot"></i></div><div class="nm"><div class="a">引用核验员</div><div class="b">@citation-checker</div></div><span class="st">等待</span></div>
+        <div class="m"><div class="avw"><img src="img/Team-6.png"><i class="dot"></i></div><div class="nm"><div class="a">主编</div><div class="b">@editor-in-chief</div></div><span class="st">等待</span></div>
+      </div>
+
+      <div class="detail">
+        <div class="dh"><span class="back">←</span>财务分析专家 执行的任务</div>
+        <div class="task"><span class="t">分析：盈利能力与净息差</span><span class="badge">进行中</span></div>
+        <div class="think"><div class="h">思考</div>先看营收、净利润、净息差三项和上年的对比。净息差收窄要拆到资产端收益率和负债端成本，分别找原文页码作为依据。</div>
+        <div class="tools" style="margin:0">
+          <div class="tool"><div class="w"></div><span class="n">调用 query_metrics</span><span class="sep">|</span><span class="a">营业收入、净利润、净息差 · 2024–2025</span><span class="ok">✓</span></div>
+          <div class="tool"><div class="w"></div><span class="n">调用 snapshot_lookup</span><span class="sep">|</span><span class="a">icbc-2025 · 第 38 页「净利息收入」</span><span class="ok">✓</span></div>
+          <div class="tool"><div class="w"></div><span class="n">调用 query_metrics</span><span class="sep">|</span><span class="a">生息资产平均收益率、付息负债平均成本率</span><span class="spin"></span></div>
+        </div>
+        <div class="out">
+          <b>盈利能力</b>　全年营业收入同比小幅下降，净利润基本持平<span class="cite">p.12</span>。净息差较上年收窄，主要因为贷款重定价和存款定期化同时挤压利差<span class="cite">p.38</span>。资产端收益率下降幅度大于负债端成本<span class="caret"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="board hide" id="viewTask">
+      <div class="prog"><div class="r1"><b>任务进度</b><span>1 / 9 已完成</span></div><div class="pbar"><div></div></div></div>
+      <div class="stage"><div class="no done">1</div><div class="rows">
+        <div class="row"><img src="img/Team-2.png"><span class="t">查数<i>资料专家</i></span><span class="pill done">已完成</span></div>
+      </div></div>
+      <div class="stage"><div class="no run">2</div><div class="rows">
+        <div class="row"><img src="img/Team-3.png"><span class="t">盈利能力与净息差<i>财务分析专家</i></span><span class="pill run">进行中</span></div>
+        <div class="row"><img src="img/Team-4.png"><span class="t">资产质量与拨备<i>风险分析专家</i></span><span class="pill run">进行中</span></div>
+        <div class="row redo"><img src="img/Team-5.png"><span class="t">资本充足与分红<i>资本分析专家 A</i></span><span class="pill warn">离线改派</span></div>
+        <div class="row"><img src="img/Team-5.png"><span class="t">资本充足与分红<i>资本分析专家 B</i></span><span class="pill run">进行中</span></div>
+      </div></div>
+      <div class="stage"><div class="no">3</div><div class="rows">
+        <div class="row"><img src="img/Team-6.png"><span class="t">表格与图表<i>图表专家</i></span><span class="pill">等待中</span></div>
+      </div></div>
+      <div class="stage"><div class="no">4</div><div class="rows">
+        <div class="row"><img src="img/Team-2.png"><span class="t">成稿<i>写作专家</i></span><span class="pill">等待中</span></div>
+      </div></div>
+      <div class="stage"><div class="no">5</div><div class="rows">
+        <div class="row"><img src="img/Team-3.png"><span class="t">数值核验 N1–N7<i>数值核验员</i></span><span class="pill">等待中</span></div>
+        <div class="row"><img src="img/Team-4.png"><span class="t">引用核验 C1–C2<i>引用核验员</i></span><span class="pill">等待中</span></div>
+      </div></div>
+      <div class="stage"><div class="no">6</div><div class="rows">
+        <div class="row"><img src="img/Team-6.png"><span class="t">汇总交付<i>主编</i></span><span class="pill">等待中</span></div>
+      </div></div>
+    </div>
+  </div>
+<script>
+  if (location.hash === '#task') {
+    document.getElementById('viewTeam').classList.add('hide');
+    document.getElementById('viewTask').classList.remove('hide');
+    document.getElementById('tabTeam').classList.remove('on');
+    document.getElementById('tabTask').classList.add('on');
+  }
+</script>
+</body>
+</html>

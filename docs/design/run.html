@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { width: 1440px; height: 900px; font-family: "PingFang SC", -apple-system, sans-serif; color: #1a1a1a; background: #fff; display: flex; overflow: hidden; font-size: 14px; position: relative; }
+  .num { font-variant-numeric: tabular-nums; }
+  .rail { width: 72px; background: #f7f7f8; border-right: 1px solid #ececec; display: flex; flex-direction: column; align-items: center; padding-top: 18px; gap: 10px; }
+  .rail .logo { width: 32px; height: 32px; margin-bottom: 14px; }
+  .rail .it { width: 48px; height: 48px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 10px; color: #444; gap: 3px; }
+  .rail .it.on { background: #e9e9ec; }
+  .rail .ico { width: 16px; height: 16px; border: 1.6px solid #333; border-radius: 50%; }
+
+  .chat { width: 600px; display: flex; flex-direction: column; border-right: 1px solid #ececec; }
+  .chat .head { height: 56px; flex-shrink: 0; display: flex; align-items: center; padding: 0 24px; font-weight: 600; font-size: 15px; border-bottom: 1px solid #f0f0f0; }
+  .chat .view { flex: 1; overflow: hidden; position: relative; }
+  .chat .scroll { padding: 20px 24px 0; display: flex; flex-direction: column; gap: 12px; }
+  .bubble { align-self: flex-end; max-width: 430px; background: #f1f1f3; border-radius: 14px; padding: 10px 14px; line-height: 1.6; }
+  .msg { display: flex; gap: 10px; }
+  .msg img.av { width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0; }
+  .msg .who { font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+  .tools { border: 1px solid #ececec; border-radius: 10px; }
+  .tool { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; font-size: 12.5px; color: #333; white-space: nowrap; overflow: hidden; }
+  .tools .tool + .tool { border-top: 1px solid #f2f2f2; }
+  .tool .w { width: 13px; height: 13px; border: 1.5px solid #888; border-radius: 3px; transform: rotate(45deg) scale(.75); flex-shrink: 0; }
+  .tool .n { font-weight: 500; }
+  .tool .sep { color: #ccc; }
+  .tool .a { color: #777; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  .stat { width: 14px; height: 14px; position: relative; flex-shrink: 0; }
+  .stat .ok { position: absolute; inset: 0; color: #22a06b; font-size: 12px; line-height: 14px; text-align: center; }
+  .stat .spin, .spin { position: absolute; inset: 1px; border: 2px solid #d6d6d6; border-top-color: #555; border-radius: 50%; }
+  .line { font-size: 13.5px; line-height: 1.7; }
+  .tl { font-size: 12.5px; color: #8a8a8a; display: flex; align-items: center; gap: 8px; padding-left: 38px; height: 22px; }
+  .tl::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #c8c8c8; flex-shrink: 0; }
+  .tl b { color: #333; font-weight: 500; }
+  .tl.done::before { background: #22a06b; }
+
+  /* readiness card */
+  .ready { margin: 8px 0; width: 514px; border: 1px solid #e8e8ec; border-radius: 14px; padding: 12px 16px 12px; background: #fcfcfd; }
+  .ready .rh { display: flex; align-items: center; gap: 10px; height: 26px; margin-bottom: 6px; }
+  .ready .rh img { width: 22px; height: 22px; border-radius: 50%; }
+  .ready .rh b { font-size: 13px; font-weight: 600; }
+  .ready .rh .c { margin-left: auto; font-size: 12px; color: #888; }
+  .row { display: flex; align-items: center; gap: 10px; height: 40px; border-top: 1px solid #f1f1f3; position: relative; }
+  .row .lb { width: 30px; font-size: 12px; color: #999; flex-shrink: 0; }
+  .row .avs { position: relative; width: 62px; height: 26px; flex-shrink: 0; }
+  .row .avs img { position: absolute; top: 0; width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fcfcfd; }
+  .row .nm { font-size: 13px; flex: 1; position: relative; height: 20px; }
+  .row .nm span { position: absolute; left: 0; top: 0; white-space: nowrap; }
+  .row .rs { font-size: 12px; position: relative; width: 120px; height: 18px; text-align: right; }
+  .row .rs span { position: absolute; right: 0; top: 0; white-space: nowrap; }
+  .row .rs .sp { position: absolute; right: 2px; top: 2px; width: 13px; height: 13px; }
+  .ok2 { color: #1b8a5a; }
+  .warn { color: #b26a00; }
+  .sub { height: 0; overflow: hidden; padding-left: 40px; font-size: 12px; color: #888; display: flex; align-items: center; gap: 8px; position: relative; }
+  .sub .sp2 { position: relative; width: 12px; height: 12px; flex-shrink: 0; }
+  .sub .t1, .sub .t2 { position: absolute; left: 60px; white-space: nowrap; }
+  .sub .t2 b { color: #333; font-weight: 600; }
+  .note { display: flex; align-items: center; gap: 8px; border-top: 1px solid #f1f1f3; padding-top: 10px; margin-top: 4px; font-size: 12.5px; color: #555; }
+  .note .sp3 { flex: 1; }
+  .sbtn { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid #d4d4d8; color: #18181b; }
+  .sbtn.pri { background: #18181b; border-color: #18181b; color: #fff; }
+
+  .input { margin: 0 20px 18px; border: 1px solid #e6e6e6; border-radius: 16px; height: 96px; padding: 12px 14px; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 2px 10px rgba(0,0,0,.04); flex-shrink: 0; background: #fff; }
+  .input .ph { color: #aaa; font-size: 13px; }
+  .input .bar { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #444; }
+  .chip { border-radius: 8px; padding: 3px 8px; background: #f3f3f5; display: inline-flex; align-items: center; gap: 5px; }
+  .chip img { width: 16px; height: 16px; border-radius: 50%; }
+  .bar .sp { flex: 1; }
+  .send { width: 28px; height: 28px; border-radius: 50%; background: #ddd; }
+
+  /* team panel */
+  .team { flex: 1; display: flex; flex-direction: column; }
+  .team .tabs { height: 56px; flex-shrink: 0; display: flex; align-items: center; gap: 6px; padding: 0 16px; border-bottom: 1px solid #ececec; }
+  .tab { padding: 7px 14px; border-radius: 9px; font-size: 14px; color: #444; }
+  .tab.on { background: #ececef; color: #111; font-weight: 600; }
+  .cols { flex: 1; display: flex; }
+  .mlist { width: 280px; border-right: 1px solid #ececec; padding: 12px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .seg { display: flex; background: #f2f2f4; border-radius: 10px; padding: 3px; margin-bottom: 8px; }
+  .seg div { flex: 1; text-align: center; padding: 6px 0; border-radius: 8px; font-size: 13px; color: #888; }
+  .seg div.on { background: #fff; color: #111; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .m { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; position: relative; height: 50px; }
+  .m .selbg { position: absolute; inset: 0; background: #f1f1f3; border-radius: 8px; opacity: 0; }
+  .m .avw { position: relative; width: 32px; height: 32px; flex-shrink: 0; }
+  .m .avw img { width: 32px; height: 32px; border-radius: 50%; }
+  .dot { position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid #fff; background: #22a06b; }
+  .m .nm { flex: 1; min-width: 0; position: relative; }
+  .m .nm .a { font-size: 13px; font-weight: 600; }
+  .m .nm .b { font-size: 11.5px; color: #9a9a9a; margin-top: 1px; }
+  .m .st { font-size: 11.5px; color: #9a9a9a; position: absolute; right: 10px; }
+  .m .ring { position: absolute; right: 8px; width: 26px; height: 26px; }
+  .m .ring svg { width: 26px; height: 26px; transform: rotate(-90deg); }
+  .detail { flex: 1; position: relative; }
+  .focus { position: absolute; inset: 0; padding: 16px 22px; display: flex; flex-direction: column; gap: 12px; }
+  .dhd { font-size: 15px; font-weight: 600; }
+  .task { border: 1px solid #ececec; border-radius: 12px; padding: 12px 14px; display: flex; align-items: center; gap: 10px; }
+  .task .t { font-weight: 600; font-size: 13.5px; flex: 1; }
+  .badge { font-size: 11.5px; padding: 2px 8px; border-radius: 6px; background: #eaf3ff; color: #2463d6; }
+  .think { background: #fafafa; border-radius: 10px; padding: 10px 12px; font-size: 12.5px; color: #777; line-height: 1.7; }
+  .think .h { font-size: 12px; color: #999; margin-bottom: 4px; }
+  .out { font-size: 13.5px; line-height: 1.85; white-space: pre-wrap; }
+  .cite { color: #2463d6; font-size: 12px; background: #eef4ff; border-radius: 4px; padding: 0 4px; }
+  .caret { display: inline-block; width: 7px; height: 15px; background: #333; vertical-align: -2px; margin-left: 1px; }
+  .rules { border: 1px solid #ececec; border-radius: 12px; }
+  .rule { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 14px; font-size: 13px; border-top: 1px solid #f2f2f2; }
+  .rule:first-child { border-top: none; }
+  .rule .k { width: 28px; color: #999; font-size: 12px; }
+  .rule .d { flex: 1; color: #333; }
+  .rule .r { color: #1b8a5a; font-size: 12px; }
+
+  .fly { position: absolute; left: 0; top: 0; border-radius: 50%; pointer-events: none; z-index: 10; box-shadow: 0 4px 12px rgba(0,0,0,.12); }
+</style>
+</head>
+<body>
+  <div class="rail">
+    <img class="logo" src="img/logo.svg">
+    <div class="it on"><div class="ico"></div>任务</div>
+    <div class="it"><div class="ico"></div>专家</div>
+    <div class="it"><div class="ico"></div>技能</div>
+    <div class="it"><div class="ico"></div>扩展</div>
+    <div class="it"><div class="ico"></div>设置</div>
+  </div>
+
+  <div class="chat">
+    <div class="head">建行 2025 年报 · 经营分析章节</div>
+    <div class="view"><div class="scroll" id="scroll">
+      <div class="bubble">编制建设银行 2025 年报的「经营分析」章节。</div>
+      <div class="msg">
+        <img class="av" src="img/teamleader.png">
+        <div style="flex:1;min-width:0">
+          <div class="who">团队负责人</div>
+          <div class="tools" id="tool1"><div class="tool"><div class="w"></div><span class="n">调用 check_agent_group</span><span class="sep">|</span><span class="a">年报经营分析团 · 9 位成员</span><span class="stat"><span class="spin" id="spin1"></span><span class="ok" id="ok1">✓</span></span></div></div>
+          <div class="ready" id="ready">
+            <div class="rh"><img src="img/teamleader.png"><b>年报经营分析团</b><span class="c num" id="rcount"></span></div>
+            <div id="rows"></div>
+            <div class="note" id="note">已用可视化专家替换离线的图表专家<span class="sp3"></span><span class="sbtn">仅本次</span><span class="sbtn pri">更新专家团</span></div>
+          </div>
+          <div class="tools" id="tool2"><div class="tool"><div class="w"></div><span class="n">调用 spawn_member × 9</span><span class="sep">|</span><span class="a">资料、财务分析、风险分析、资本分析、可视化…</span><span class="stat"><span class="spin" id="spin2"></span><span class="ok" id="ok2">✓</span></span></div></div>
+          <div class="line" id="say" style="margin-top:8px">全员就绪，按六个工位开始执行。</div>
+        </div>
+      </div>
+      <div id="tls"></div>
+    </div></div>
+    <div class="input">
+      <div class="ph">处理中，输入新指令可中断…</div>
+      <div class="bar"><span style="font-size:16px;color:#666">＋</span><span class="chip">集群模式</span><span class="chip"><img src="img/teamleader.png">年报经营分析团</span><span class="sp"></span><span style="color:#666">deepseek-v4.1-flash</span><span class="send"></span></div>
+    </div>
+  </div>
+
+  <div class="team">
+    <div class="tabs"><div class="tab">任务</div><div class="tab on">团队</div></div>
+    <div class="cols">
+      <div class="mlist" id="mlist">
+        <div class="seg"><div class="on">成员</div><div>子话题</div></div>
+        <div class="m"><div class="avw"><img src="img/teamleader.png"></div><div class="nm"><div class="a">团队负责人</div><div class="b">@team_leader</div></div><span class="st" style="color:#2463d6">进行中</span></div>
+      </div>
+      <div class="detail" id="detail">
+        <div class="focus" id="f0">
+          <div class="dhd">资料专家 执行的任务</div>
+          <div class="task"><span class="t">查数：经营指标与原文页码</span><span class="badge">进行中</span></div>
+          <div class="tools">
+            <div class="tool" id="f0a"><div class="w"></div><span class="n">调用 import_snapshot</span><span class="sep">|</span><span class="a">ccb-2025 年报 · 286 页</span><span class="stat"><span class="spin"></span><span class="ok">✓</span></span></div>
+            <div class="tool" id="f0b"><div class="w"></div><span class="n">调用 query_metrics</span><span class="sep">|</span><span class="a">营业收入、净利润、净息差、不良率…</span><span class="stat"><span class="spin"></span><span class="ok">✓</span></span></div>
+          </div>
+        </div>
+        <div class="focus" id="f1">
+          <div class="dhd">财务分析专家 执行的任务</div>
+          <div class="task"><span class="t">分析：盈利能力与净息差</span><span class="badge">进行中</span></div>
+          <div class="think" id="f1a"><div class="h">思考</div>先对比营收、净利润和净息差三项与上年的变化，净息差收窄要拆到资产端收益率和负债端成本。</div>
+          <div class="tools" id="f1b"><div class="tool"><div class="w"></div><span class="n">调用 query_metrics</span><span class="sep">|</span><span class="a">生息资产平均收益率、付息负债平均成本率</span><span class="stat"><span class="spin"></span><span class="ok">✓</span></span></div></div>
+          <div class="out" id="f1c"></div>
+        </div>
+        <div class="focus" id="f2">
+          <div class="dhd">写作专家 执行的任务</div>
+          <div class="task"><span class="t">写作：经营分析章节初稿</span><span class="badge">进行中</span></div>
+          <div class="out" id="f2c"></div>
+        </div>
+        <div class="focus" id="f3">
+          <div class="dhd">数值核验员 执行的任务</div>
+          <div class="task"><span class="t">核验：数值规则 N1–N7</span><span class="badge" id="f3b">进行中</span></div>
+          <div class="rules" id="rules"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const P = (t, a, b) => clamp((t - a) / (b - a));
+const eo = (x) => 1 - Math.pow(1 - x, 3);
+const eio = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+const set = (el, o, tr = '') => { el.style.opacity = o; el.style.transform = tr; };
+
+// stations and members
+const ROWS = [
+  { lb: '查数', mem: [['资料专家', 'material', 'Team-2']] },
+  { lb: '分析', mem: [['财务分析专家', 'finance-analyst', 'Team-3'], ['风险分析专家', 'risk-analyst', 'Team-4'], ['资本分析专家', 'capital-analyst', 'Team-5']] },
+  { lb: '图表', mem: [['可视化专家', 'visualizer', 'Team-3']], old: ['图表专家', 'Team-6'] },
+  { lb: '写作', mem: [['写作专家', 'writer', 'Team-2']] },
+  { lb: '核验', mem: [['数值核验员', 'numeric-checker', 'Team-3'], ['引用核验员', 'citation-checker', 'Team-4']] },
+  { lb: '主编', mem: [['主编', 'editor-in-chief', 'Team-6']] },
+];
+const CHECK = [1.5, 1.85, 2.2, 2.75, 3.1, 3.45];   // ready ticks per row
+const OFF = 2.55, EXP0 = 3.7, EXP1 = 5.0, SWAP = 5.3;
+const rowsEl = $('rows');
+const members = [];
+ROWS.forEach((r, i) => {
+  const d = document.createElement('div');
+  d.className = 'row';
+  const names = r.mem.map((m) => m[0].replace('专家', '').replace('员', '')).join('、');
+  const n = r.mem.length;
+  d.innerHTML = `<span class="lb">${r.lb}</span><span class="avs"></span><span class="nm"><span class="n1">${r.old ? r.old[0] : (n > 1 ? names : r.mem[0][0])}</span>${r.old ? `<span class="n2">${r.mem[0][0]}</span>` : ''}</span>
+    <span class="rs"><span class="sp"><i class="spin"></i></span><span class="okr ok2">✓ 就绪</span>${r.old ? '<span class="offr warn">离线</span><span class="rep ok2">✓ 已替换</span>' : ''}</span>`;
+  const avs = d.querySelector('.avs');
+  const list = r.old ? [r.old, ...r.mem.map((m) => [m[0], m[2]])] : r.mem.map((m) => [m[0], m[2]]);
+  list.forEach((m, k) => {
+    const img = document.createElement('img');
+    img.src = `img/${m[1]}.svg`;
+    img.style.left = (r.old ? 0 : k * 16) + 'px';
+    avs.appendChild(img);
+  });
+  rowsEl.appendChild(d);
+  r.el = d;
+  if (r.old) {
+    const sub = document.createElement('div');
+    sub.className = 'sub';
+    sub.id = 'sub';
+    sub.innerHTML = `<span class="sp2"><i class="spin"></i></span><span class="t1">Loop Forest 探索替代…</span><span class="t2">找到 <b>可视化专家</b> · sz-03 · 试答通过</span>`;
+    rowsEl.appendChild(sub);
+  }
+  r.mem.forEach((m, k) => {
+    const img = avs.children[r.old ? 1 + k : k];
+    members.push({ name: m[0], id: m[1], av: m[2], src: img, row: i });
+  });
+});
+// timeline lines (chat) and execution schedule
+const EXEC = { start: 8.2 };
+const STA = [ // station: [start, end], members idx in `members`
+  { s: 8.2, e: 10.6, mi: [0], line: '<b>资料专家</b>完成「查数」· 42 项指标' },
+  { s: 10.6, e: 14.8, mi: [1, 2, 3], line: '<b>财务、风险、资本分析专家</b>完成「分析」' },
+  { s: 14.8, e: 16.0, mi: [4], line: '<b>可视化专家</b>完成「图表」· 2 表 1 图' },
+  { s: 16.0, e: 19.4, mi: [5], line: '<b>写作专家</b>完成初稿' },
+  { s: 19.4, e: 21.6, mi: [6, 7], line: '<b>数值核验、引用核验</b>全部通过' },
+  { s: 21.6, e: 23.0, mi: [8], line: '<b>主编</b>汇总完成，待你批准' },
+];
+STA.forEach((s, i) => { s.mi.forEach((k) => { members[k].s = s.s; members[k].e = s.e - (k === 3 ? 0 : (k === 2 ? 0.4 : (k === 1 ? 0.2 : 0))); }); });
+const tls = $('tls');
+STA.forEach((s) => { const d = document.createElement('div'); d.className = 'tl done'; d.innerHTML = s.line; tls.appendChild(d); s.el = d; });
+// member rows in team panel
+const mlist = $('mlist');
+members.forEach((m) => {
+  const d = document.createElement('div');
+  d.className = 'm';
+  d.innerHTML = `<div class="selbg"></div><div class="avw"><img src="img/${m.av}.svg"><i class="dot"></i></div><div class="nm"><div class="a">${m.name}</div><div class="b">@${m.id}</div></div><span class="st">等待</span><div class="ring"><svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" fill="none" stroke="#eee" stroke-width="2.5"/><circle class="arc" cx="13" cy="13" r="11" fill="none" stroke="#2f6fe4" stroke-width="2.5" stroke-dasharray="69.1" stroke-dashoffset="69.1" stroke-linecap="round"/></svg></div>`;
+  mlist.appendChild(d);
+  m.rowEl = d;
+});
+// rules list
+const RULES = ['金额与单位一致', '比率可由原值复算', '同比方向与数值一致', '合计等于分项之和', '口径与报告期一致', '无材料外数字', '小数位与原文一致'];
+RULES.forEach((r, i) => { const d = document.createElement('div'); d.className = 'rule'; d.innerHTML = `<span class="k">N${i + 1}</span><span class="d">${r}</span><span class="r">✓ 通过</span>`; $('rules').appendChild(d); });
+
+// measure flight endpoints (no transforms yet)
+$('sub').style.height = '28px';
+const rect = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width }; };
+members.forEach((m, j) => {
+  m.a = rect(m.src);
+  m.b = rect(m.rowEl.querySelector('.avw img'));
+  m.tj = 6.2 + j * 0.13;
+  const f = document.createElement('img');
+  f.className = 'fly'; f.src = `img/${m.av}.svg`; f.style.width = f.style.height = '32px'; f.style.opacity = 0;
+  document.body.appendChild(f); m.fly = f;
+});
+// scroll anchors
+const viewH = $('scroll').parentElement.getBoundingClientRect().height;
+const scrollTop = $('scroll').getBoundingClientRect().top;
+const bottomOf = (el) => el.getBoundingClientRect().bottom - scrollTop + 16;
+
+const F1TXT = '盈利能力　全年营业收入同比小幅下降，净利润基本持平〔p.15〕。净息差较上年收窄，资产端收益率的下降幅度大于负债端成本〔p.41〕。';
+const F2TXT = '一、盈利能力\n营业收入同比小幅下降，净利润基本持平〔p.15〕；净息差收窄，主要来自贷款重定价〔p.41〕。\n\n二、资产质量\n不良贷款率与上年持平，拨备覆盖率保持在较高水平〔p.63〕。\n\n三、资本与分红';
+const FOCUS = [['f0', 8.2, 10.6, 0], ['f1', 10.6, 16.0, 1], ['f2', 16.0, 19.4, 5], ['f3', 19.4, 99, 6]];
+function typed(el, txt, t, a, b) {
+  let n = Math.floor(txt.length * P(t, a, b));
+  const open = txt.lastIndexOf('〔', n - 1);
+  if (open >= 0 && txt.indexOf('〕', open) >= n) n = open;
+  const s = txt.slice(0, n).replace(/〔(p\.\d+)〕/g, '<span class="cite">$1</span>');
+  el.innerHTML = s + (t > a && t < b + 0.6 ? '<span class="caret"></span>' : '');
+}
+function fly(el, a, b, p) {
+  if (p <= 0 || p >= 1) { el.style.opacity = 0; return; }
+  const q = eio(p), size = a.w + (b.w - a.w) * q;
+  const x = a.x + (b.x - a.x) * q, y = a.y + (b.y - a.y) * q - 60 * Math.sin(Math.PI * q);
+  el.style.opacity = 1; el.style.transformOrigin = '0 0';
+  el.style.transform = `translate(${x}px, ${y}px) scale(${size / 32})`;
+}
+function spinState(el, running, done, t) {
+  const sp = el.querySelector('.spin'), ok = el.querySelector('.ok');
+  sp.style.opacity = running && !done ? 1 : 0; sp.style.transform = `rotate(${t * 400}deg)`;
+  ok.style.opacity = done ? 1 : 0;
+}
+
+function render(t) {
+  // check tool + card
+  set($('tool1'), eo(P(t, 0.4, 0.8)));
+  spinState($('tool1'), true, t > 5.5, t);
+  const c = eo(P(t, 0.8, 1.2));
+  set($('ready'), c, `translateY(${(1 - c) * 10}px)`);
+  let ready = 0;
+  ROWS.forEach((r, i) => {
+    const el = r.el, tick = CHECK[i];
+    const vis = eo(P(t, 1.0 + i * 0.08, 1.3 + i * 0.08));
+    el.style.opacity = vis;
+    const sp = el.querySelector('.sp');
+    const spinning = r.old ? t > 1.1 && t < OFF : t < tick && t > 1.1;
+    sp.style.opacity = spinning ? 1 : 0;
+    sp.querySelector('.spin').style.transform = `rotate(${t * 400}deg)`;
+    if (!r.old) {
+      el.querySelector('.okr').style.opacity = t >= tick ? 1 : 0;
+      if (t >= tick) ready++;
+    } else {
+      el.querySelector('.okr').style.opacity = 0;
+      el.querySelector('.offr').style.opacity = t >= OFF && t < SWAP ? 1 : 0;
+      el.querySelector('.rep').style.opacity = t >= SWAP ? 1 : 0;
+      if (t >= SWAP) ready++;
+      // avatar + name swap
+      const sw = eo(P(t, SWAP - 0.2, SWAP + 0.2));
+      const imgs = el.querySelectorAll('.avs img');
+      imgs[0].style.opacity = 1 - sw; imgs[0].style.filter = t >= OFF ? 'grayscale(1)' : 'none';
+      imgs[1].style.opacity = sw;
+      el.querySelector('.n1').style.opacity = 1 - sw;
+      el.querySelector('.n1').style.color = t >= OFF ? '#aaa' : '#1a1a1a';
+      el.querySelector('.n2').style.opacity = sw;
+    }
+  });
+  $('rcount').textContent = t < 1.2 ? '' : `就绪 ${ready}/6`;
+  // sub-line: partial re-exploration (height animates open)
+  const sub = $('sub');
+  const so = eo(P(t, OFF + 0.1, EXP0)), sc = 0; // stays open
+  sub.style.height = (28 * so) + 'px';
+  sub.style.opacity = so;
+  sub.querySelector('.sp2 .spin').style.opacity = t < EXP1 ? 1 : 0;
+  sub.querySelector('.sp2 .spin').style.transform = `rotate(${t * 400}deg)`;
+  sub.querySelector('.t1').style.opacity = t < EXP1 ? 1 : 0;
+  sub.querySelector('.t2').style.opacity = eo(P(t, EXP1, EXP1 + 0.3));
+  const nt = eo(P(t, SWAP + 0.2, SWAP + 0.5));
+  set($('note'), nt);
+  // spawn
+  set($('tool2'), eo(P(t, 5.9, 6.2)));
+  spinState($('tool2'), true, t > 7.7, t);
+  members.forEach((m) => {
+    fly(m.fly, m.a, m.b, P(t, m.tj, m.tj + 0.6));
+    const r = eo(P(t, m.tj + 0.45, m.tj + 0.8));
+    set(m.rowEl, r, `translateX(${(1 - r) * 10}px)`);
+    m.rowEl.querySelector('.avw img').style.opacity = t >= m.tj + 0.6 ? 1 : 0;
+    // execution state
+    const st = m.rowEl.querySelector('.st'), ring = m.rowEl.querySelector('.ring');
+    const running = t >= m.s && t < m.e, done = t >= m.e;
+    ring.style.opacity = running ? 1 : 0;
+    m.rowEl.querySelector('.arc').setAttribute('stroke-dashoffset', String(69.1 * (1 - P(t, m.s, m.e))));
+    st.style.opacity = running ? 0 : 1;
+    st.textContent = done ? '完成' : '等待';
+    st.style.color = done ? '#1b8a5a' : '#9a9a9a';
+  });
+  const sy = eo(P(t, 7.8, 8.1));
+  set($('say'), sy);
+  STA.forEach((s) => { const o = eo(P(t, s.e, s.e + 0.35)); set(s.el, o, `translateY(${(1 - o) * 6}px)`); });
+  // virtual camera: keep the newest line in view
+  let need = 0;
+  const items = [[$('say'), 7.8], ...STA.map((s) => [s.el, s.e])];
+  items.forEach(([el, ta]) => { const k = eo(P(t, ta, ta + 0.5)); need = Math.max(need, k * Math.max(0, bottomOf(el) - viewH)); });
+  $('scroll').style.transform = `translateY(${-need}px)`;
+  // focus pane follows the working member
+  FOCUS.forEach(([id, a, b, mi]) => {
+    const o = Math.min(eo(P(t, a, a + 0.35)), 1 - P(t, b - 0.1, b + 0.2));
+    set($(id), o, `translateY(${(1 - eo(P(t, a, a + 0.35))) * 8}px)`);
+  });
+  members.forEach((m, k) => {
+    const f = FOCUS.find(([, a, b, mi]) => mi === k);
+    m.rowEl.querySelector('.selbg').style.opacity = f ? Math.min(eo(P(t, f[1], f[1] + 0.3)), 1 - P(t, f[2] - 0.1, f[2] + 0.2)) : 0;
+  });
+  // focus contents
+  set($('f0a'), eo(P(t, 8.5, 8.8))); spinState($('f0a'), true, t > 9.4, t);
+  set($('f0b'), eo(P(t, 9.5, 9.8))); spinState($('f0b'), true, t > 10.4, t);
+  set($('f1a'), eo(P(t, 10.9, 11.2)));
+  set($('f1b'), eo(P(t, 11.6, 11.9))); spinState($('f1b'), true, t > 12.3, t);
+  typed($('f1c'), F1TXT, t, 12.4, 14.9);
+  typed($('f2c'), F2TXT, t, 16.4, 19.2);
+  [...$('rules').children].forEach((r, i) => {
+    const a = 19.8 + i * 0.22;
+    r.style.opacity = eo(P(t, a, a + 0.2));
+    r.querySelector('.r').style.opacity = t > a + 0.25 ? 1 : 0;
+  });
+  $('f3b').textContent = t > 21.6 ? '已完成' : '进行中';
+  $('f3b').style.background = t > 21.6 ? '#e3f5ec' : '#eaf3ff';
+  $('f3b').style.color = t > 21.6 ? '#1b8a5a' : '#2463d6';
+}
+window.__seek = render;
+window.__duration = 25;
+let t0 = performance.now();
+if (!location.search.includes('rec')) {
+  const loop = (now) => { let t = (now - t0) / 1000; if (t > 26) { t0 = now; t = 0; } render(t); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+} else render(0);
+</script>
+</body>
+</html>

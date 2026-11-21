@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --b: #e4e4e7; --s: #18181b; --t2: #71717a; --t3: #a1a1aa; --ok: #16a34a; --soft: #fafafa; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { width: 1440px; height: 900px; font-family: "PingFang SC", -apple-system, sans-serif; color: var(--s); background: #fff; display: flex; overflow: hidden; font-size: 14px; position: relative; }
+  .num { font-variant-numeric: tabular-nums; }
+  .rail { width: 72px; background: #f7f7f8; border-right: 1px solid #ececec; display: flex; flex-direction: column; align-items: center; padding-top: 18px; gap: 10px; }
+  .rail .logo { width: 32px; height: 32px; margin-bottom: 14px; }
+  .rail .it { width: 48px; height: 48px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 10px; color: #444; gap: 3px; }
+  .rail .it.on { background: #e9e9ec; }
+  .rail .ico { width: 16px; height: 16px; border: 1.6px solid #333; border-radius: 50%; }
+  .main { flex: 1; padding: 30px 48px; display: flex; flex-direction: column; }
+  h1 { font-size: 24px; font-weight: 600; margin-bottom: 20px; }
+  .tabs { display: flex; align-items: center; gap: 32px; border-bottom: 1px solid #f0f0f0; margin-bottom: 20px; }
+  .tabs div { font-size: 16px; color: #555; padding-bottom: 10px; }
+  .tabs div.on { color: #111; font-weight: 600; border-bottom: 2.5px solid #111; }
+  .tabs .sp { flex: 1; }
+  .btn { height: 34px; padding: 0 16px; border-radius: 999px; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .btn.pri { background: var(--s); color: #fff; }
+  .btn.sec { border: 1px solid var(--b); color: var(--s); background: #fff; }
+
+  /* Agent Bus overview */
+  .bus { height: 96px; border: 1px solid var(--b); border-radius: 16px; display: flex; align-items: center; padding: 0 28px; gap: 36px; margin-bottom: 16px; position: relative; overflow: hidden; background: linear-gradient(100deg, #fff 55%, #fafafa 100%); }
+  .bus .id { display: flex; align-items: center; gap: 14px; width: 240px; }
+  .mark { width: 40px; height: 40px; border-radius: 12px; background: var(--s); display: flex; align-items: center; justify-content: center; }
+  .bus .nm { font-size: 16px; font-weight: 600; }
+  .bus .sub { font-size: 12px; color: var(--t2); margin-top: 3px; display: flex; align-items: center; gap: 6px; }
+  .live { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); position: relative; }
+  .live i { position: absolute; inset: -4px; border-radius: 50%; border: 1.5px solid var(--ok); }
+  .kpi { display: flex; gap: 0; }
+  .kpi > div { padding: 0 28px; border-left: 1px solid #efeff1; }
+  .kpi > div:first-child { border-left: none; padding-left: 0; }
+  .kpi b { display: block; font-size: 28px; font-weight: 500; letter-spacing: -0.5px; line-height: 34px; }
+  .kpi span { font-size: 12px; color: var(--t2); }
+  .spark { margin-left: auto; width: 380px; height: 56px; position: relative; }
+  .spark .lb { position: absolute; left: 0; top: -2px; font-size: 11px; color: var(--t3); }
+  .spark svg { position: absolute; left: 0; bottom: 0; width: 380px; height: 44px; }
+
+  /* machines */
+  .machines { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 16px; }
+  .mc { height: 184px; border: 1px solid var(--b); border-radius: 16px; padding: 18px 20px; position: relative; background: #fff; }
+  .mc .r1 { display: flex; align-items: center; gap: 12px; }
+  .srv { width: 32px; height: 32px; border-radius: 9px; background: #f4f4f5; display: flex; align-items: center; justify-content: center; }
+  .mc .n { font-size: 15px; font-weight: 600; }
+  .mc .ip { font-size: 12px; color: var(--t2); margin-top: 1px; }
+  .mc .cn { margin-left: auto; font-size: 12px; color: var(--t2); display: flex; align-items: center; gap: 6px; }
+  .mc .cn .live { width: 6px; height: 6px; }
+  .meters { display: flex; gap: 22px; margin-top: 14px; }
+  .meter { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--t2); }
+  .meter .bar { width: 96px; height: 3px; border-radius: 2px; background: #f0f0f2; overflow: hidden; }
+  .meter .bar div { height: 100%; background: #3f3f46; border-radius: 2px; }
+  .ins { display: flex; gap: 4px; margin-top: 16px; }
+  .in { width: 66px; display: flex; flex-direction: column; align-items: center; gap: 5px; position: relative; }
+  .in .avw { position: relative; width: 34px; height: 34px; }
+  .in .avw img { width: 34px; height: 34px; border-radius: 50%; }
+  .dot { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid #fff; background: var(--ok); }
+  .in .nm2 { font-size: 11px; color: #52525b; white-space: nowrap; height: 15px; }
+  .in svg.ring { position: absolute; left: -5px; top: -5px; width: 44px; height: 44px; transform: rotate(-90deg); }
+
+  /* expert cards */
+  .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
+  .card { border: 1px solid #e8e8e8; border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; height: 128px; position: relative; background: #fff; }
+  .card .top { display: flex; align-items: center; gap: 10px; }
+  .card .avw { position: relative; width: 34px; height: 34px; flex-shrink: 0; }
+  .card .avw img { width: 34px; height: 34px; border-radius: 50%; }
+  .card .nm { flex: 1; font-size: 14px; font-weight: 600; white-space: nowrap; }
+  .pill { font-size: 11.5px; padding: 2px 7px; border-radius: 7px; white-space: nowrap; background: #e3f5ec; color: #1b8a5a; }
+  .desc { font-size: 12px; color: #777; line-height: 1.55; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; }
+  .chip { font-size: 11.5px; padding: 2px 8px; border-radius: 7px; background: #f3f3f5; color: #444; }
+  .card .gray { position: absolute; inset: 0; border-radius: 14px; background: rgba(250,250,250,.72); }
+  .card .glow { position: absolute; inset: -1px; border-radius: 14px; border: 1.5px solid var(--ok); opacity: 0; }
+
+  /* dialog */
+  .backdrop { position: absolute; inset: 0; background: rgba(24,24,27,.28); }
+  .dlg { position: absolute; left: 50%; top: 150px; width: 620px; margin-left: -310px; background: #fff; border-radius: 20px; box-shadow: 0 24px 64px rgba(24,24,27,.18); padding: 26px 28px 24px; }
+  .dlg .h { display: flex; align-items: center; font-size: 18px; font-weight: 600; }
+  .dlg .h .x { margin-left: auto; color: var(--t3); font-size: 20px; font-weight: 400; }
+  .seg2 { display: inline-flex; background: #f4f4f5; border-radius: 10px; padding: 3px; margin: 18px 0 20px; }
+  .seg2 div { padding: 6px 14px; border-radius: 8px; font-size: 13px; color: var(--t2); }
+  .seg2 div.on { background: #fff; color: var(--s); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .fl { font-size: 13px; color: var(--t2); margin-bottom: 8px; }
+  .sel { height: 52px; border: 1px solid var(--b); border-radius: 12px; display: flex; align-items: center; gap: 12px; padding: 0 14px; margin-bottom: 20px; }
+  .sel img { width: 30px; height: 30px; border-radius: 50%; }
+  .sel b { font-weight: 600; font-size: 14px; }
+  .sel span { color: var(--t2); font-size: 12.5px; }
+  .opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 20px; }
+  .opt { border: 1px solid var(--b); border-radius: 12px; padding: 12px 14px; position: relative; }
+  .opt .on2 { position: absolute; inset: -1px; border-radius: 12px; border: 1.5px solid var(--s); opacity: 0; }
+  .opt .chk { position: absolute; right: 10px; top: 10px; width: 16px; height: 16px; border-radius: 50%; background: var(--s); color: #fff; font-size: 10px; line-height: 16px; text-align: center; opacity: 0; }
+  .opt .n { font-size: 14px; font-weight: 600; }
+  .opt .ip { font-size: 12px; color: var(--t2); margin-top: 2px; }
+  .opt .ld { font-size: 12px; color: #52525b; margin-top: 8px; display: flex; align-items: center; gap: 6px; }
+  .opt .ld .bar { flex: 1; height: 3px; background: #f0f0f2; border-radius: 2px; overflow: hidden; }
+  .opt .ld .bar div { height: 100%; background: #3f3f46; }
+  .stp { display: flex; align-items: center; gap: 0; border: 1px solid var(--b); border-radius: 10px; width: 120px; height: 36px; margin-bottom: 24px; }
+  .stp div { flex: 1; text-align: center; color: #52525b; }
+  .stp div.m { border-left: 1px solid var(--b); border-right: 1px solid var(--b); color: var(--s); font-weight: 600; }
+  .ft { display: flex; justify-content: flex-end; gap: 10px; }
+
+  .toast { position: absolute; top: 18px; right: 24px; height: 44px; border-radius: 12px; background: #fff; border: 1px solid var(--b); box-shadow: 0 8px 24px rgba(24,24,27,.08); display: flex; align-items: center; gap: 8px; padding: 0 16px; font-size: 13px; }
+  .cursor { position: absolute; left: 0; top: 0; width: 22px; height: 22px; z-index: 50; pointer-events: none; }
+  .ripple { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; background: rgba(24,24,27,.18); z-index: 49; }
+</style>
+</head>
+<body>
+  <div class="rail">
+    <img class="logo" src="img/logo.svg">
+    <div class="it"><div class="ico"></div>任务</div>
+    <div class="it on"><div class="ico"></div>专家</div>
+    <div class="it"><div class="ico"></div>技能</div>
+    <div class="it"><div class="ico"></div>扩展</div>
+    <div class="it"><div class="ico"></div>设置</div>
+  </div>
+  <div class="main">
+    <h1>专家管理</h1>
+    <div class="tabs"><div>专家广场</div><div>专家团广场</div><div>我的专家</div><div class="on">在线专家</div><span class="sp"></span><span class="btn pri" id="launchBtn"><span style="font-size:16px;line-height:1">＋</span>启动专家</span></div>
+
+    <div class="bus">
+      <div class="id"><div class="mark"><svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.6" fill="#fff"/><circle cx="3.5" cy="5" r="1.6" fill="#fff" opacity=".7"/><circle cx="16.5" cy="5" r="1.6" fill="#fff" opacity=".7"/><circle cx="10" cy="17" r="1.6" fill="#fff" opacity=".7"/></svg></div>
+        <div><div class="nm">Agent Bus</div><div class="sub"><span class="live"><i id="busPing"></i></span>运行中 · 心跳 8 秒</div></div></div>
+      <div class="kpi">
+        <div><b class="num">3</b><span>台机器</span></div>
+        <div><b class="num" id="kInst">13</b><span>个实例在线</span></div>
+        <div><b class="num" id="kType">9</b><span>类专家</span></div>
+      </div>
+      <div class="spark"><span class="lb">心跳</span><svg viewBox="0 0 380 44" preserveAspectRatio="none"><defs><linearGradient id="fg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#18181b" stop-opacity=".10"/><stop offset="1" stop-color="#18181b" stop-opacity="0"/></linearGradient></defs><path id="sparkFill" fill="url(#fg)"/><path id="sparkLine" fill="none" stroke="#18181b" stroke-opacity=".55" stroke-width="1.4"/></svg></div>
+    </div>
+
+    <div class="machines" id="machines"></div>
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <div class="backdrop" id="backdrop"></div>
+  <div class="dlg" id="dlg">
+    <div class="h">启动专家<span class="x">×</span></div>
+    <div class="seg2"><div class="on">在机器上启动</div><div>连接已运行的专家</div></div>
+    <div class="fl">专家</div>
+    <div class="sel"><img src="img/Team-5.png"><b>披露专家</b><span>v1.2 · 合规与法律</span><span style="margin-left:auto">⌄</span></div>
+    <div class="fl">机器</div>
+    <div class="opts" id="opts"></div>
+    <div class="fl">实例数</div>
+    <div class="stp"><div>−</div><div class="m">1</div><div>＋</div></div>
+    <div class="ft"><span class="btn sec">取消</span><span class="btn pri" id="goBtn">启动</span></div>
+  </div>
+  <div class="toast" id="toast"><span class="live"></span>披露专家已在 sz-03 上线</div>
+  <div class="ripple" id="ripple"></div>
+  <svg class="cursor" id="cursor" viewBox="0 0 22 22"><path d="M3 2 L3 17 L7 13.2 L9.8 19.4 L12.4 18.2 L9.7 12.2 L15 12.2 Z" fill="#18181b" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const MACH = [
+  { n: 'bj-01', ip: '10.8.1.21 · 北京', cpu: 62, mem: 58, ms: 6, ins: [['资料专家', 'Team-2'], ['财务分析', 'Team-3'], ['财务分析', 'Team-3'], ['风险分析', 'Team-4']] },
+  { n: 'sh-02', ip: '10.8.2.17 · 上海', cpu: 48, mem: 51, ms: 9, ins: [['资本分析', 'Team-5'], ['资本分析', 'Team-5'], ['图表专家', 'Team-6'], ['写作专家', 'Team-2']] },
+  { n: 'sz-03', ip: '10.8.3.40 · 深圳', cpu: 21, mem: 33, ms: 12, ins: [['写作专家', 'Team-2'], ['数值核验', 'Team-3'], ['引用核验', 'Team-4'], ['主编', 'Team-6']] },
+];
+const srvIcon = '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="4.5" rx="1.2" fill="none" stroke="#52525b" stroke-width="1.2"/><rect x="2" y="9" width="12" height="4.5" rx="1.2" fill="none" stroke="#52525b" stroke-width="1.2"/><circle cx="4.6" cy="4.75" r=".8" fill="#52525b"/><circle cx="4.6" cy="11.25" r=".8" fill="#52525b"/></svg>';
+const inst = (name, av) => `<div class="in"><div class="avw"><img src="img/${av}.svg"><i class="dot"></i></div><span class="nm2">${name}</span></div>`;
+MACH.forEach((m, i) => {
+  const d = document.createElement('div');
+  d.className = 'mc';
+  d.innerHTML = `<div class="r1"><div class="srv">${srvIcon}</div><div><div class="n">${m.n}</div><div class="ip">${m.ip}</div></div><span class="cn"><span class="live"></span>已连接 · <span class="num">${m.ms} ms</span></span></div>
+    <div class="meters"><div class="meter">CPU<div class="bar"><div style="width:${m.cpu}%"></div></div><span class="num" id="cpu${i}">${m.cpu}%</span></div><div class="meter">内存<div class="bar"><div style="width:${m.mem}%"></div></div><span class="num">${m.mem}%</span></div></div>
+    <div class="ins" id="ins${i}">${m.ins.map(([a, b]) => inst(a, b)).join('')}</div>`;
+  $('machines').appendChild(d);
+  const o = document.createElement('div');
+  o.className = 'opt';
+  o.innerHTML = `<div class="n">${m.n}</div><div class="ip">${m.ip}</div><div class="ld">CPU <div class="bar"><div style="width:${m.cpu}%"></div></div><span class="num">${m.cpu}%</span></div><i class="on2"></i><span class="chk">✓</span>`;
+  $('opts').appendChild(o);
+});
+// the new instance slot on sz-03
+const slot = document.createElement('div');
+slot.className = 'in';
+slot.innerHTML = `<div class="avw"><img src="img/Team-5.png"><i class="dot"></i><svg class="ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="none" stroke="#f0f0f2" stroke-width="2"/><circle id="ringArc" cx="22" cy="22" r="20" fill="none" stroke="#18181b" stroke-width="2" stroke-linecap="round" stroke-dasharray="125.7" stroke-dashoffset="125.7"/></svg></div><span class="nm2" id="stepLb"></span>`;
+$('ins2').appendChild(slot);
+
+const CARDS = [
+  ['资料专家', 'Team-2', '1/1', '导入年报和公告，查指标并给出原文页码。', ['资料导入', '指标查询']],
+  ['财务分析专家', 'Team-3', '2/2', '分析盈利能力、收入结构和净息差。', ['盈利分析', '净息差拆解']],
+  ['风险分析专家', 'Team-4', '1/1', '分析资产质量、不良生成和拨备覆盖。', ['资产质量', '拨备覆盖']],
+  ['资本分析专家', 'Team-5', '2/2', '分析资本充足、风险加权资产和分红。', ['资本充足率', '分红政策']],
+  ['图表专家', 'Team-6', '1/1', '把指标做成表格和图表。', ['表格生成', '趋势图']],
+  ['写作专家', 'Team-2', '2/2', '按章节模板成稿，数字都带引用。', ['章节成稿', '定向修订']],
+  ['数值核验员', 'Team-3', '1/1', '按规则 N1–N7 核对正文数值。', ['数值一致', '口径核对']],
+  ['引用核验员', 'Team-4', '1/1', '按规则 C1–C2 检查引用是否支撑论断。', ['引用支撑', '主体归属']],
+  ['主编', 'Team-6', '1/1', '统稿并复核结论，汇总核验结果。', ['统稿', '交付复核']],
+  ['披露专家', 'Team-5', '0/1', '核对监管要求的披露项是否齐全。', ['披露清单', '合规用语']],
+];
+CARDS.forEach(([n, av, p, d, ch], i) => {
+  const c = document.createElement('div');
+  c.className = 'card';
+  c.innerHTML = `<div class="top"><div class="avw"><img src="img/${av}.svg"><i class="dot"></i></div><span class="nm">${n}</span><span class="pill num">${p} 在线</span></div><div class="desc">${d}</div><div class="chips">${ch.map((x) => `<span class="chip">${x}</span>`).join('')}</div>` + (i === 9 ? '<div class="gray"></div><div class="glow"></div>' : '');
+  $('grid').appendChild(c);
+});
+const lastCard = $('grid').lastElementChild;
+
+// cursor targets (measured before any transform)
+const ctr = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+const PT = { home: [980, 640], launch: ctr($('launchBtn')), opt: ctr($('opts').children[2]), go: ctr($('goBtn')), away: [1180, 760] };
+
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const P = (t, a, b) => clamp((t - a) / (b - a));
+const eo = (x) => 1 - Math.pow(1 - x, 3);
+const eio = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+const T = { c1: 0.6, click1: 1.6, dlgIn: 1.75, c2: 2.3, click2: 3.2, c3: 3.6, click3: 4.4, dlgOut: 4.6, slot: 5.2, s1: 5.6, s2: 6.9, s3: 8.2, s4: 9.3, online: 10.1, end: 13.5 };
+const STEPS = [[T.s1, '拉起进程', 0.25], [T.s2, '加载模型', 0.55], [T.s3, '登记 Bus', 0.8], [T.s4, '首次心跳', 0.95]];
+
+function sparkPath(t, extra) {
+  let d = '', f = '';
+  for (let i = 0; i <= 76; i++) {
+    const x = i * 5, k = i + t * 9;
+    let y = 30 - 5 * Math.sin(k * 0.45) - 3 * Math.sin(k * 0.17 + 1) - 2 * Math.sin(k * 1.3);
+    const bump = extra(x);
+    y -= bump;
+    d += (i ? ' L ' : 'M ') + x + ' ' + y.toFixed(1);
+  }
+  f = d + ' L 380 44 L 0 44 Z';
+  return [d, f];
+}
+function cursorAt(t) {
+  const legs = [[T.c1, T.click1 - 0.1, PT.home, PT.launch], [T.c2, T.click2 - 0.1, PT.launch, PT.opt], [T.c3, T.click3 - 0.1, PT.opt, PT.go], [T.dlgOut + 0.1, T.slot, PT.go, PT.away]];
+  let p = PT.home;
+  for (const [a, b, s, e] of legs) {
+    if (t >= a) { const q = eio(P(t, a, b)); p = [s[0] + (e[0] - s[0]) * q, s[1] + (e[1] - s[1]) * q]; }
+  }
+  return p;
+}
+function render(t) {
+  // heartbeat ping on Agent Bus
+  const ph = (t % 2.0) / 1.2;
+  $('busPing').style.opacity = ph < 1 ? 1 - ph : 0;
+  $('busPing').style.transform = `scale(${1 + 1.2 * Math.min(ph, 1)})`;
+  // sparkline scrolls; a bump when the new instance comes online
+  const bumpX = 380 - (t - T.online) * 45;
+  const [d, f] = sparkPath(t, (x) => (t > T.online ? 12 * Math.exp(-Math.pow((x - bumpX) / 10, 2)) : 0));
+  $('sparkLine').setAttribute('d', d); $('sparkFill').setAttribute('d', f);
+  // cursor + ripples
+  const [cx, cy] = cursorAt(t);
+  const cur = $('cursor');
+  cur.style.transform = `translate(${cx - 3}px, ${cy - 2}px)`;
+  cur.style.opacity = 1 - P(t, T.slot - 0.2, T.slot + 0.3);
+  let rp = -1, rpt = null;
+  for (const [tc, pt] of [[T.click1, PT.launch], [T.click2, PT.opt], [T.click3, PT.go]]) { const q = P(t, tc, tc + 0.45); if (q > 0 && q < 1) { rp = q; rpt = pt; } }
+  const rip = $('ripple');
+  if (rp >= 0) { rip.style.opacity = 1 - rp; rip.style.transform = `translate(${rpt[0]}px, ${rpt[1]}px) scale(${0.6 + 1.2 * rp})`; } else rip.style.opacity = 0;
+  // dialog
+  const din = eo(P(t, T.dlgIn, T.dlgIn + 0.35)), dout = P(t, T.dlgOut, T.dlgOut + 0.3);
+  const dv = din * (1 - dout);
+  $('backdrop').style.opacity = dv;
+  $('dlg').style.opacity = dv;
+  $('dlg').style.transform = `translateY(${(1 - din) * 12 + dout * 8}px) scale(${0.98 + 0.02 * din})`;
+  const sel = eo(P(t, T.click2, T.click2 + 0.25));
+  const o3 = $('opts').children[2];
+  o3.querySelector('.on2').style.opacity = sel; o3.querySelector('.chk').style.opacity = sel;
+  // new slot on sz-03
+  const se = eo(P(t, T.slot, T.slot + 0.4));
+  slot.style.opacity = se; slot.style.transform = `scale(${0.8 + 0.2 * se})`;
+  const on = t >= T.online;
+  const img = slot.querySelector('img');
+  img.style.filter = on ? 'none' : 'grayscale(1)'; img.style.opacity = on ? 1 : 0.55;
+  const dot = slot.querySelector('.dot');
+  const pop = eo(P(t, T.online, T.online + 0.35));
+  dot.style.opacity = on ? 1 : 0; dot.style.transform = `scale(${on ? 0.4 + 0.6 * pop : 0})`;
+  let frac = 0, label = '';
+  for (const [ts, lb, fr] of STEPS) if (t >= ts) { label = lb; frac = fr; }
+  const nextIdx = STEPS.findIndex(([ts]) => ts > t);
+  if (nextIdx > 0) { const [ta, , fa] = STEPS[nextIdx - 1]; const [tb, , fb] = STEPS[nextIdx]; frac = fa + (fb - fa) * P(t, ta, tb) * 0.9; }
+  if (on) { frac = 1; label = '披露专家'; }
+  $('stepLb').textContent = t < T.s1 ? '排队中' : label;
+  $('stepLb').style.color = on ? '#52525b' : '#a1a1aa';
+  $('ringArc').setAttribute('stroke-dashoffset', String(125.7 * (1 - frac)));
+  slot.querySelector('.ring').style.opacity = on ? 1 - P(t, T.online, T.online + 0.5) : 1;
+  $('cpu2').textContent = (t > T.s2 ? 27 : 21) + '%';
+  // KPIs + expert card
+  $('kInst').textContent = on ? '14' : '13';
+  $('kType').textContent = on ? '10' : '9';
+  const c = eo(P(t, T.online + 0.2, T.online + 0.7));
+  lastCard.querySelector('.gray').style.opacity = 1 - c;
+  const pill = lastCard.querySelector('.pill');
+  pill.textContent = c > 0.5 ? '1/1 在线' : '0/1 在线';
+  pill.style.background = c > 0.5 ? '#e3f5ec' : '#f0f0f2'; pill.style.color = c > 0.5 ? '#1b8a5a' : '#999';
+  lastCard.querySelector('.top .dot').style.background = c > 0.5 ? '#16a34a' : '#b8b8b8';
+  lastCard.querySelector('.top img').style.filter = c > 0.5 ? 'none' : 'grayscale(1)';
+  const gl = P(t, T.online + 0.2, T.online + 2.2);
+  lastCard.querySelector('.glow').style.opacity = gl > 0 && gl < 1 ? Math.sin(Math.PI * gl) : 0;
+  // toast
+  const ti = eo(P(t, T.online + 0.3, T.online + 0.6)), to = P(t, T.end - 0.8, T.end - 0.5);
+  $('toast').style.opacity = ti * (1 - to);
+  $('toast').style.transform = `translateY(${(1 - ti) * -8}px)`;
+}
+window.__seek = render;
+window.__duration = T.end;
+let t0 = performance.now();
+if (!location.search.includes('rec')) {
+  const loop = (now) => { let t = (now - t0) / 1000; if (t > T.end + 0.8) { t0 = now; t = 0; } render(t); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+} else render(0);
+</script>
+</body>
+</html>
