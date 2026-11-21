@@ -98,6 +98,64 @@ async def test_recruiter_snapshot_is_mirrored_into_events(services, events):
     assert run.roster[0]["agent_id"] == "chart"
 
 
+def test_recruiter_trials_emit_start_before_done():
+    from expertbus_service.explore import RecruiterExplorer, Run, new_branches
+
+    run = Run("run-x", "g", new_branches(["分析"]))
+    emitted: list[tuple[str, dict]] = []
+
+    def emit(t, **d):
+        emitted.append((t, d))
+
+    def cand(aid, trial=None):
+        return {"agent_id": aid, "display_name": aid, "avatar": "Team-3", "online": 1, "total": 1, "load": 0,
+                "trial": trial, "decision": "pending", "reason": ""}
+
+    snap = {"state": "running", "stations": [{"station": "分析", "branch_id": "b1", "state": "trial",
+                                              "candidates": [cand("finance-analyst"), cand("fin-insight")]}],
+            "trace": [{"branch_id": "b1", "kind": "trial", "text": "试答 finance-analyst：试答：净息差？"}]}
+    RecruiterExplorer.mirror(run, snap, emit, {"分析": "试答：净息差和同比？"})
+    RecruiterExplorer.mirror(run, snap, emit, {"分析": "试答：净息差和同比？"})
+    starts = [d for t, d in emitted if t == "trial.start"]
+    assert [d["agent_id"] for d in starts] == ["finance-analyst"] and starts[0]["question"] == "试答：净息差和同比？"
+    # a result that arrives without a traced start still gets its trial.start first
+    snap["stations"][0]["candidates"][1]["trial"] = {"score": 50, "note": "缺 14个基点", "instance": "i-2", "machine": "m"}
+    RecruiterExplorer.mirror(run, snap, emit)
+    types = [(t, d.get("agent_id")) for t, d in emitted]
+    assert types.index(("trial.start", "fin-insight")) < types.index(("trial.done", "fin-insight"))
+    done = next(d for t, d in emitted if t == "trial.done")
+    assert done["instance"] == "i-2" and done["machine"] == "m"
+
+
+async def test_seat_reexplore_sends_seat_and_exclude():
+    import httpx
+    from fastapi import FastAPI
+    from expertbus_service.catalog import Profile
+    from expertbus_service.explore import Branch, RecruiterExplorer
+
+    app = FastAPI()
+    seen: dict = {}
+
+    @app.post("/api/explore")
+    async def start(body: dict):
+        seen.update(body)
+        return {"run_id": "lf-seat"}
+
+    @app.get("/api/explore/{rid}")
+    async def get(rid: str):
+        c = {"agent_id": "visualizer", "display_name": "可视化专家", "avatar": "Team-3", "online": 1, "total": 1,
+             "load": 0, "trial": None, "decision": "chosen", "reason": "替补"}
+        return {"run_id": rid, "state": "done", "stations": [{"station": "图表", "branch_id": "b1", "state": "done",
+                                                              "candidates": [c]}]}
+
+    rec = RecruiterExplorer("http://lf", transport=httpx.ASGITransport(app), poll=0)
+    seat = Profile(agent_id="chart", display_name="图表专家", avatar="Team-6", category="", description="",
+                   publisher="", stations=["图表"], tasks=[], digest="")
+    chosen = await rec.explore_seat(Branch("图表", "r1"), lambda *a, **k: None, seat, {"writer", "material"})
+    assert seen["seat"] == "chart" and seen["exclude"] == ["material", "writer"] and seen["stations"] == ["图表"]
+    assert [c.agent_id for c in chosen] == ["visualizer"]
+
+
 def fake_recruiter(fail: bool = False):
     from fastapi import FastAPI, HTTPException
 

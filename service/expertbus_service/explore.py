@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -66,6 +67,7 @@ class Branch:
     branch_id: str
     state: str = "pending"  # pending | scanning | trial | done | empty
     candidates: list[Candidate] = field(default_factory=list)
+    trial_started: set[str] = field(default_factory=set, repr=False)  # mirror bookkeeping (recruiter runs)
 
     def view(self) -> dict[str, Any]:
         return {"station": self.station, "branch_id": self.branch_id, "state": self.state,
@@ -242,15 +244,21 @@ class BuiltinExplorer:
 
 
 
+# Recruiter trace line written when a trial begins: "试答 <agent_id>：<question>".
+TRIAL_TRACE = re.compile(r"^试答 (?P<agent>[a-z0-9][a-z0-9-]*)：(?P<question>.*)$", re.S)
+
+
 class RecruiterExplorer:
     """Client of the Loop Forest recruiter; it exposes the same run model under /api/explore."""
 
     name = "loop-forest"
 
-    def __init__(self, base: str, transport: httpx.AsyncBaseTransport | None = None, poll: float = 0.4) -> None:
+    def __init__(self, base: str, transport: httpx.AsyncBaseTransport | None = None, poll: float = 0.4,
+                 trials_path=None) -> None:
         self.base = base.rstrip("/")
         self.http = httpx.AsyncClient(trust_env=False, transport=transport, timeout=5.0)
         self.poll = poll
+        self.trials_path = trials_path
 
     async def available(self) -> bool:
         try:
@@ -259,15 +267,16 @@ class RecruiterExplorer:
         except httpx.HTTPError:
             return False
 
-    async def _remote_run(self, run: Run, emit: Emit, timeout: float = 600.0) -> None:
-        r = await self.http.post(self.base + "/api/explore",
-                                 json={"goal": run.goal, "stations": [b.station for b in run.branches]})
+    async def _remote_run(self, run: Run, emit: Emit, timeout: float = 600.0, **extra: Any) -> None:
+        body: dict[str, Any] = {"goal": run.goal, "stations": [b.station for b in run.branches], **extra}
+        r = await self.http.post(self.base + "/api/explore", json=body)
         r.raise_for_status()
         rid = r.json()["run_id"]
+        questions = {t.station: t.question for t in load_trials(self.trials_path).values()} if self.trials_path else {}
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             snap = (await self.http.get(f"{self.base}/api/explore/{rid}")).json()
-            self.mirror(run, snap, emit)
+            self.mirror(run, snap, emit, questions)
             if snap.get("state") in ("done", "failed"):
                 if snap.get("state") == "failed":
                     raise RuntimeError(str(snap.get("error") or "recruiter run failed"))
@@ -279,14 +288,27 @@ class RecruiterExplorer:
         await self._remote_run(run, emit)
 
     async def explore_seat(self, branch: Branch, emit: Emit, seat: Profile, exclude: set[str]) -> list[Candidate]:
+        # seat/exclude are explicit so the recruiter does not have to parse the goal text
         tmp = Run(run_id="seat", goal=f"替补{seat.display_name}", branches=[branch])
-        await self._remote_run(tmp, emit, timeout=300.0)
+        await self._remote_run(tmp, emit, timeout=300.0, seat=seat.agent_id, exclude=sorted(exclude))
         return [c for c in branch.chosen() if c.agent_id not in exclude and c.agent_id != seat.agent_id]
 
     @staticmethod
-    def mirror(run: Run, snap: dict[str, Any], emit: Emit) -> None:
-        """Copy a recruiter snapshot into `run`, emitting one event per observed change."""
+    def mirror(run: Run, snap: dict[str, Any], emit: Emit, questions: dict[str, str] | None = None) -> None:
+        """Copy a recruiter snapshot into `run`, emitting one event per observed change.
+
+        The recruiter has no per-candidate "trialing" field; a trial's start is read from its
+        trace ("试答 <agent_id>：<question>"), and a result that shows up without one still gets
+        its trial.start first, so every trial.done is preceded by a trial.start.
+        """
+        questions = questions or {}
         by_station = {b.station: b for b in run.branches}
+        started: dict[str, dict[str, str]] = {}  # recruiter branch_id -> agent_id -> question
+        for line in snap.get("trace") or []:
+            if isinstance(line, dict) and line.get("kind") == "trial":
+                m = TRIAL_TRACE.match(str(line.get("text") or ""))
+                if m:
+                    started.setdefault(str(line.get("branch_id") or ""), {})[m["agent"]] = m["question"]
         for s in snap.get("stations") or []:
             station = str(s.get("station") or "")
             b = by_station.get(station)
@@ -309,9 +331,18 @@ class RecruiterExplorer:
                     known[aid] = c
                     emit("candidate", **at, candidate=c.view())
                 c.online, c.total, c.load = int(raw.get("online") or 0), int(raw.get("total") or 0), float(raw.get("load") or 0)
+            traced = started.get(str(s.get("branch_id") or ""), {})
+            for raw in s.get("candidates") or []:
+                aid = str(raw.get("agent_id") or "")
+                c = known[aid]
+                if aid not in b.trial_started and (aid in traced or raw.get("trial")):
+                    b.trial_started.add(aid)
+                    question = questions.get(station) or traced.get(aid) or (raw.get("trial") or {}).get("question") or ""
+                    emit("trial.start", **at, agent_id=aid, question=str(question))
                 if raw.get("trial") and raw.get("trial") != c.trial:
                     c.trial = dict(raw["trial"])
-                    emit("trial.done", **at, agent_id=aid, trial=c.trial, instance="", machine="")
+                    emit("trial.done", **at, agent_id=aid, trial=c.trial, instance=str(c.trial.get("instance") or ""),
+                         machine=str(c.trial.get("machine") or ""))
                 decision = str(raw.get("decision") or "pending")
                 if decision != c.decision:
                     c.decision, c.reason = decision, str(raw.get("reason") or "")

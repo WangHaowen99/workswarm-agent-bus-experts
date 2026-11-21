@@ -83,7 +83,8 @@ def build_services(settings: Settings, rdc_transport: httpx.AsyncBaseTransport |
                                   c.get("tenant", ""), transport=rdc_transport), bus, settings.state_dir)
     gateway = GatewayClient(c, transport=gateway_transport) if c.get("gateway_url") else None
     builtin = BuiltinExplorer(registry, gateway, settings.trials_path, pace=settings.pace)
-    recruiter = RecruiterExplorer(settings.recruiter_url, transport=recruiter_transport) if use_recruiter else None
+    recruiter = (RecruiterExplorer(settings.recruiter_url, transport=recruiter_transport,
+                                   trials_path=settings.trials_path) if use_recruiter else None)
     explore = ExploreService(bus, builtin, recruiter)
     teams = TeamStore(settings.state_dir / "teams.json" if settings.state_dir else None)
     return Services(settings=settings, bus=bus, registry=registry, nodes=Nodes(bus, registry, settings.node_timeout),
