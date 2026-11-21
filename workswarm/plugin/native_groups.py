@@ -2,14 +2,20 @@
 
 A team saved in the expert-bus service (contracts §4 /teams) becomes an
 agent_group package so it shows in 专家管理 → 我的专家 → 专家团 and in the chat
-input's group picker:
+input's group picker. The package holds only the ``leader`` template, whose
+AGENT.md binds the team id: the leader runs the readiness check (check_team)
+first and spawns the roster it returns (spawn_teammate, cli_agent agentbus),
+so an offline member is replaced before anyone joins (contracts §6).
 
-- ``leader``: a native template whose AGENT.md binds the team id; the leader
-  runs the readiness check (check_team) first and then spawns the roster it
-  returns, so a replaced member never starts (contracts §6).
-- one template per member, ``runtime.provider_name = agentbus`` with
-  ``runtime.config.env.EXPERT_AGENT_ID = <agent_id>``: a member started from
-  the package (spawn_expert, predefined roster) is that expert.
+Members are deliberately not templates. This WorkSwarm registers a bound
+group's members as a predefined roster at build_team even under scheduled
+dispatch, so they would join before the readiness check, an offline one could
+not be swapped out, the leader's spawn_teammate for them fails ("already
+exists"), and in this build most of them started as native model members
+instead of on the agentbus provider. ``build(with_members=True)`` still writes
+one template per member (``runtime.provider_name = agentbus``,
+``runtime.config.env.EXPERT_AGENT_ID = <agent_id>``) for a host whose binding
+does not pre-register members.
 
 Package ids are ``eb-<team id>``; README.md carries a digest of the generated
 files so an unchanged team is not reinstalled. Pure functions here; the plugin
