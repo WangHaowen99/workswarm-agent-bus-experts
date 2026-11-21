@@ -84,4 +84,5 @@ def build_plan(roster: list[dict[str, Any]], goal: str, profiles: dict[str, Prof
 
 NEXT = ("按 spawn 对每位专家调用 spawn_teammate（参数照抄，同一轮一起发出）；再调用一次 create_task(tasks=tasks)，"
         "task_id、title、assignee、depends_on、content 照抄。然后只回复 say 这一句，结束本轮——调度器会按依赖开工。"
-        "之后被唤醒时只写一行进展，不读成员的交付、不复核数字（核验工位负责）。")
+        "之后被唤醒时只写一行进展（如「资料专家 完成「查数」· 42 项指标」），不读成员的交付、不复核数字、不发起返工；"
+        "主编完成后写「主编汇总完成，待你批准。」并转述主编意见，结束。")

@@ -19,6 +19,13 @@ SWARM_FRONTEND_PORT="${SWARM_FRONTEND_PORT:-27103}"
 SWARM_OFFICE_TLS_PORT="${SWARM_OFFICE_TLS_PORT:-27104}"
 SWARM_PORTS="$SWARM_WEB_PORT $SWARM_GATEWAY_PORT $SWARM_AGENT_SERVER_PORT $SWARM_FRONTEND_PORT $SWARM_OFFICE_TLS_PORT"
 
+# The expert-bus side: the agentbus member provider reads AGENTBUS_* from the agent
+# server's environment (start.sh exports them); install.sh registers the MCP server.
+EXPERT_BUS_URL="${EXPERT_BUS_URL:-http://127.0.0.1:18300}"
+EXPERT_BUS_MCP_URL="${EXPERT_BUS_MCP_URL:-$EXPERT_BUS_URL/mcp}"
+AGENTBUS_CALLER_CONFIG="${AGENTBUS_CALLER_CONFIG:-$DEMO_DIR/.local/bus/caller.json}"
+AGENTBUS_SERVICE_URL="${AGENTBUS_SERVICE_URL:-$EXPERT_BUS_URL}"
+
 SWARM_PY="$SWARM_SRC/.venv/bin/python"
 FRONTEND_DIR="$SWARM_SRC/jiuwenswarm/channels/web/frontend"
 RUN_DIR="$SWARM_HOME/run"
