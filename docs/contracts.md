@@ -70,6 +70,17 @@ JSON，UTF-8。时间用 ISO8601 + 毫秒，持续时间用秒（float）。
 - 就绪检查：`POST /teams/{id}/check` → `{check_id}`；`GET /checks/{check_id}` → `{check_id, team_id, state, stations:[{station, members:[{agent_id, display_name, avatar, status:"checking"|"ready"|"offline"|"changed"|"replaced", replacement:{agent_id, display_name, avatar, machine, reason}|null}]}], roster:[...]|null}`；`POST /checks/{check_id}/apply` `{mode:"once"|"update"}`
 - 成员插件用：`GET /resolve/{agent_id}` → `{online:int, instances:[...]}`（只用于提示和换实例判断；真正的调用由 Gateway 选实例）
 
+### 4.1 补充（服务实现后确认）
+
+- `explore.event`（SSE，均带 `run_id`、`seq`）：`run.start {goal, stations, explorer}` → `station.start {station, branch_id}` → `candidate {station, branch_id, candidate}` → `trial.start {station, branch_id, agent_id, question}` → `trial.done {station, branch_id, agent_id, trial, instance, machine}` → `decision {station, branch_id, agent_id, decision, reason}` → `station.done {station, branch_id, state, chosen:[agent_id]}` → `run.done {state, roster}`。
+- `check.event`（均带 `check_id`、`seq`）：`check.start {team_id, stations}` → `member {station, agent_id, status, online, machine, detail}`；离线工位先 `branch.start {station, branch_id, replacing}`，再走一遍上面的 explore 事件类型，最后 `member {..., status:"replaced", replacement}`；结束 `check.done {state, roster, pending_decision}`，应用后 `check.applied {mode, team_id}`。
+- 卡片从 `<meta name="expert-bus-base">` 取服务地址；`GET /api/cards/{name}` 可在浏览器里直接预览卡片。
+- `POST /api/activity` `{instance_id, busy, session_id, task_title}`：成员插件开始/结束一轮时上报，是 `busy`、`current`、`load` 的唯一来源。
+- `POST /api/stop` `{agent_id, machine_id}` 停实例。
+- `card_digest` 计算时去掉 `supportedInterfaces`（各实例地址不同）。
+- 心跳精确时间只对节点代理拉起或 `/connect` 接入的实例可用；其他实例的「最近心跳」= 最近一次在 RDC 看到。
+- 节点代理按自己的 `--ports` 范围分配端口（远端经反向隧道时不冲突）。
+
 ## 5. 节点代理协议（节点代理 → 服务）
 
 - `POST /api/nodes/heartbeat` `{node_id, name, address, region, cpu, mem, latency_ms, instances:[{agent_id, instance_id, port, pid, state}]}`，每 3 秒一次 → `{commands:[{id, kind:"launch"|"stop", agent_id, port, count}]}`

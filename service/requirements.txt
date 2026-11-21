@@ -1,0 +1,5 @@
+# expert-bus service and node agent, on top of the README's base install
+# (requests, a2a-sdk[http-server]==1.0.0, grpcio, uvicorn, fastapi, httpx)
+mcp==2.3.0
+psutil>=7
+pytest>=8
