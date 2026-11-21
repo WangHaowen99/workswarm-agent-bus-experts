@@ -222,7 +222,9 @@ def api_router(s: Services) -> APIRouter:
 
     @r.delete("/teams/{team_id}")
     async def delete_team(team_id: str) -> dict[str, Any]:
-        return {"ok": need(s.teams.delete(team_id) or None, "team")}
+        need(s.teams.delete(team_id) or None, "team")
+        s.bus.publish("team.deleted", {"team_id": team_id})
+        return {"ok": True}
 
     @r.post("/explore")
     async def explore(body: dict[str, Any] = Body(...)) -> dict[str, str]:

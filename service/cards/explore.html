@@ -36,6 +36,12 @@
   .gc.off .pl { background: #eee; color: #999; }
   .gc .chk { position: absolute; top: 5px; right: 5px; width: 15px; height: 15px; border-radius: 50%; background: #2f6fe4; color: #fff; font-size: 10px; line-height: 15px; text-align: center; opacity: 0; }
   .scan { position: absolute; top: -12px; bottom: -6px; width: 90px; left: -14px; background: linear-gradient(90deg, rgba(47,111,228,0), rgba(47,111,228,.12), rgba(47,111,228,0)); pointer-events: none; opacity: 0; }
+  /* a narrow chat column (team area open) keeps five per row, as in the mockup: smaller labels */
+  @media (max-width: 460px) {
+    .gc .nm { font-size: 10.5px; padding: 0 2px; letter-spacing: -.2px; }
+    .gc .pl { font-size: 10px; padding: 0 4px; }
+    .grid { gap: 6px; }
+  }
   .slots { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 10px; }
   .slot { height: 70px; border-radius: 10px; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 7px; min-width: 0; }
   .slot .bd { position: absolute; inset: 0; border: 1.5px dashed #d4d4da; border-radius: 10px; }

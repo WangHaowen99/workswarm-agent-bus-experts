@@ -178,7 +178,7 @@ export class Store {
       this.scheduleRefresh();
     } else if (kind === "instance.offline" || kind === "machine.update") {
       this.scheduleRefresh();
-    } else if (kind === "team.saved") {
+    } else if (kind === "team.saved" || kind === "team.deleted") {
       void this.loadTeams();
     }
   }

@@ -12,7 +12,7 @@ registered here (`plugin.expert_bus.*`), and two background tasks push changes:
 
 Saved teams are mirrored as native 专家团 (agent_group packages, native_groups.py)
 through the Agent Server's agent_groups.* requests: at start and on every
-`team.saved` event.
+`team.saved` / `team.deleted` event.
 
 The service is local and unauthenticated; requests bypass proxies
 (trust_env=False). Inputs from the page are validated before they become paths.
@@ -56,7 +56,7 @@ API = os.environ.get("EXPERT_BUS_API", "http://127.0.0.1:18300/api").rstrip("/")
 PRESENCE_POLL_S = 2.0
 GROUP_SYNC_DEBOUNCE_S = 1.0
 RELAYED = frozenset({"instance.online", "instance.offline", "instance.heartbeat", "launch.phase",
-                     "machine.update", "team.saved"})
+                     "machine.update", "team.saved", "team.deleted"})
 
 AGENT_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 REF_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}")
@@ -302,7 +302,7 @@ class ExpertBusPlugin(ApplicationPluginExtension):
         await self._broadcast(EVENT, {"kind": kind, "data": data})
         if kind in ("instance.online", "instance.offline"):
             self._presence_kick.set()
-        if kind == "team.saved":
+        if kind in ("team.saved", "team.deleted"):
             self._groups_kick.set()
 
     async def _presence_loop(self) -> None:
