@@ -87,7 +87,7 @@ class Registry:
         self.state_file = state_dir / "seen.json" if state_dir else None
         self.agents: dict[str, Profile] = {}
         self.instances: dict[str, Instance] = {}
-        self.seen: dict[str, set[str]] = {}
+        self.seen: dict[str, dict[str, str]] = {}  # agent_id -> {instance_id: machine} ever registered
         self.status = "starting"
         self.last_poll = 0.0
         self.beats: deque[float] = deque(maxlen=5000)
@@ -100,7 +100,9 @@ class Registry:
         if self.state_file and self.state_file.exists():
             try:
                 raw = json.loads(self.state_file.read_text(encoding="utf-8"))
-                self.seen = {k: set(v) for k, v in raw.items() if isinstance(v, list)}
+                # older files hold a plain list of instance ids (machine unknown)
+                self.seen = {k: (dict.fromkeys(v, "") if isinstance(v, list) else {str(i): str(m) for i, m in v.items()})
+                             for k, v in raw.items() if isinstance(v, (list, dict))}
             except (OSError, ValueError):
                 LOG.warning("ignoring unreadable %s", self.state_file)
 
@@ -109,7 +111,7 @@ class Registry:
             return
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.state_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps({k: sorted(v) for k, v in self.seen.items()}), encoding="utf-8")
+        tmp.write_text(json.dumps({k: dict(sorted(v.items())) for k, v in self.seen.items()}), encoding="utf-8")
         tmp.replace(self.state_file)
 
     # ---- polling ------------------------------------------------------------------------------
@@ -146,8 +148,17 @@ class Registry:
             inst.last_seen = now
             inst.machine = machine or inst.machine
             inst.max_concurrency = int(item.get("maxConcurrency") or 1)
-            if iid not in self.seen.setdefault(agent_id, set()):
-                self.seen[agent_id].add(iid)
+            seen = self.seen.setdefault(agent_id, {})
+            if iid not in seen:
+                # A new instance on a machine supersedes that expert's instances which already left the
+                # machine (a relaunch); offline instances elsewhere still count toward "total".
+                for old, where in list(seen.items()):
+                    if old not in present and where in (machine, ""):
+                        del seen[old]
+                        gone = self.instances.get(old)
+                        if gone is not None and not gone.online:
+                            del self.instances[old]
+                seen[iid] = machine
                 dirty = True
             if not inst.online:
                 inst.online, inst.offline_since = True, None

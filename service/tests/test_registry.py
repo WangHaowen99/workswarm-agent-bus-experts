@@ -47,7 +47,23 @@ async def test_seen_counts_survive_restart(services, rdc, tmp_path):
     rdc.up("writer", "i-a")
     await services.registry.poll_once()
     saved = json.loads((tmp_path / "state" / "seen.json").read_text())
-    assert saved == {"writer": ["i-a"]}
+    assert saved == {"writer": {"i-a": "mac-local"}}
+
+
+async def test_relaunch_on_a_machine_supersedes_its_offline_instance(services, rdc):
+    rdc.add("chart", card("chart", "图表专家", "Team-6", [("chart", "出图", "图表")]))
+    rdc.up("chart", "i-old")
+    rdc.up("chart", "i-gpu", machine="gpu-1")
+    reg = services.registry
+    await reg.poll_once()
+    rdc.drop("i-old")
+    rdc.drop("i-gpu")
+    await reg.poll_once()
+    assert reg.counts("chart")[:2] == (0, 2)  # stopped, not forgotten: the readiness check sees 0/2
+    rdc.up("chart", "i-new")  # relaunched on mac-local
+    await reg.poll_once()
+    assert reg.counts("chart")[:2] == (1, 2)  # i-old replaced; gpu-1's offline instance still counts
+    assert {i["instance_id"] for i in reg.expert("chart")["instances"]} == {"i-new", "i-gpu"}
 
 
 async def test_heartbeats_feed_series_and_instance_age(services, rdc, events):
