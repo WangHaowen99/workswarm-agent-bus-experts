@@ -1,7 +1,7 @@
 // 专家团 (team-saved.png): saved teams, members by station with live online counts.
-// 重新探索 / 使用该专家团 belong to a task: the page asks the WorkSwarm host
-// (postMessage expert-bus:re-explore / expert-bus:use-team, acked with
-// expert-bus:ack); without a host that answers, the request text is copied.
+// 重新探索 / 使用该专家团 start a task: the page (same-origin iframe) asks the WorkSwarm
+// host for a new 集群模式 conversation with the expert-team skill chip and the request
+// text in the input (host event jiuwen:new-conversation); outside the host the text is copied.
 import { useState } from "react";
 import { useEsc } from "../online/ExpertDrawer";
 import { avatarUrl, type Store } from "../store";
@@ -39,25 +39,26 @@ export function TeamsView({ store }: { store: Store }) {
   );
 }
 
-function askHost(type: string, detail: Record<string, unknown>): Promise<boolean> {
-  if (window.parent === window) return Promise.resolve(false);
-  return new Promise((resolve) => {
-    const id = Math.random().toString(36).slice(2);
-    const done = (ok: boolean) => { window.removeEventListener("message", onMsg); window.clearTimeout(timer); resolve(ok); };
-    const onMsg = (e: MessageEvent) => { if (e.source === window.parent && e.data?.type === "expert-bus:ack" && e.data.id === id) done(true); };
-    window.addEventListener("message", onMsg);
-    const timer = window.setTimeout(() => done(false), 400);
-    window.parent.postMessage({ type, id, ...detail }, location.origin);
-  });
+// The host's own "new conversation with a skill" event (WorkSwarm App: jiuwen:new-conversation).
+function startInHost(text: string): boolean {
+  try {
+    const host = window.parent as Window & typeof globalThis;
+    if (host === window || !host.document) return false;
+    host.dispatchEvent(new host.CustomEvent("jiuwen:new-conversation", {
+      detail: { mode: "team", skillName: "expert-team", suffixText: ` ${text}`, resetAttachmentDrafts: true },
+    }));
+    return true;
+  } catch {
+    return false; // cross-origin or no host
+  }
 }
 
 function TeamDrawer({ store, team, onClose }: { store: Store; team: Team; onClose: () => void }) {
   useEsc(onClose);
   const created = /^\d{4}-(\d{2})-(\d{2})/.exec(team.created_at ?? "");
   const meta = [created ? `${created[1]}-${created[2]}` : "", team.source === "loop-forest" ? "由 Loop Forest 探索生成" : ""].filter(Boolean).join(" ");
-  const act = async (type: string, text: string) => {
-    const handled = await askHost(type, { team_id: team.id, name: team.name, goal: team.description, stations: team.stations.map((s) => s.station) });
-    if (handled) { onClose(); return; }
+  const act = async (text: string) => {
+    if (startInHost(text)) { onClose(); return; }
     try { await navigator.clipboard.writeText(text); store.toast("已复制，到任务里发送"); } catch { store.toast(text); }
   };
   return (
@@ -84,8 +85,8 @@ function TeamDrawer({ store, team, onClose }: { store: Store; team: Team; onClos
           </div>
         ))}</div>
         <div className="acts">
-          <button onClick={() => void act("expert-bus:re-explore", `重新探索专家团「${team.name}」：${team.description}`)}>重新探索</button>
-          <button className="pri" onClick={() => void act("expert-bus:use-team", `用专家团「${team.name}」完成：`)}>使用该专家团</button>
+          <button onClick={() => void act(`重新探索专家团「${team.name}」：${team.description}`)}>重新探索</button>
+          <button className="pri" onClick={() => void act(`用专家团「${team.name}」完成：`)}>使用该专家团</button>
         </div>
       </div>
     </div>

@@ -7,8 +7,12 @@ registered here (`plugin.expert_bus.*`), and two background tasks push changes:
 - the service's /api/events (SSE) is relayed as WS event `expert_bus.event`
   `{kind, data}` for the kinds the page draws;
 - /api/presence is polled and every change is broadcast as WS event
-  `team.member.presence` `{member_name, online, instances, machine}` (contracts §7),
-  with a full resend every PRESENCE_RESEND_S so late clients catch up.
+  `team.member.presence` `{member_name, online, instances, machine}` (contracts §7);
+  a client that connects later gets the current snapshot on its own connection.
+
+Saved teams are mirrored as native 专家团 (agent_group packages, native_groups.py)
+through the Agent Server's agent_groups.* requests: at start and on every
+`team.saved` event.
 
 The service is local and unauthenticated; requests bypass proxies
 (trust_env=False). Inputs from the page are validated before they become paths.
@@ -16,10 +20,14 @@ The service is local and unauthenticated; requests bypass proxies
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import logging
 import os
 import re
+import tempfile
+import weakref
+from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import urlsplit
 
@@ -28,6 +36,17 @@ import httpx
 from jiuwenswarm.extensions.sdk import ApplicationPluginExtension, FrontendContribution
 
 LOG = logging.getLogger("expert_bus.plugin")
+HERE = Path(__file__).resolve().parent
+
+
+def _load_sibling(name: str):  # the Gateway imports this file by path, not as a package
+    spec = importlib.util.spec_from_file_location(f"expert_bus_plugin_{name}", HERE / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+native_groups = _load_sibling("native_groups")
 
 PLUGIN_ID = "expert-bus"
 METHOD_PREFIX = "plugin.expert_bus."
@@ -35,7 +54,7 @@ EVENT = "expert_bus.event"
 PRESENCE_EVENT = "team.member.presence"
 API = os.environ.get("EXPERT_BUS_API", "http://127.0.0.1:18300/api").rstrip("/")
 PRESENCE_POLL_S = 2.0
-PRESENCE_RESEND_S = 30.0
+GROUP_SYNC_DEBOUNCE_S = 1.0
 RELAYED = frozenset({"instance.online", "instance.offline", "instance.heartbeat", "launch.phase",
                      "machine.update", "team.saved"})
 
@@ -96,6 +115,9 @@ class ExpertBusPlugin(ApplicationPluginExtension):
         self._tasks: list[asyncio.Task] = []
         self._presence: dict[str, dict[str, Any]] = {}
         self._presence_kick = asyncio.Event()
+        self._greeted: "weakref.WeakSet[Any]" = weakref.WeakSet()
+        self._services: Any = None
+        self._groups_kick = asyncio.Event()
 
     async def initialize(self, config: Any) -> None:
         del config
@@ -110,10 +132,8 @@ class ExpertBusPlugin(ApplicationPluginExtension):
             self._http = None
 
     def frontend_contributions(self) -> tuple[FrontendContribution, ...]:
+        # A tab inside 专家管理 (WorkSwarm patch: nav_key prefix `agent-management:`); no nav-rail page.
         return (
-            FrontendContribution(id=PLUGIN_ID, nav_key=f"app:{PLUGIN_ID}", title="在线专家",
-                                 render_mode="iframe", entrypoint="index.html", position=55),
-            # Tab inside 专家管理 (WorkSwarm patch: nav_key prefix `agent-management:`).
             FrontendContribution(id=f"{PLUGIN_ID}-tab", nav_key=f"agent-management:{PLUGIN_ID}", title="在线专家",
                                  render_mode="iframe", entrypoint="index.html?embed=1", position=40),
         )
@@ -192,8 +212,8 @@ class ExpertBusPlugin(ApplicationPluginExtension):
 
     # ---- WS binding -------------------------------------------------------------------------
     def bind_web_channel(self, channel: Any, services: Any) -> None:
-        del services
         self._channel = channel
+        self._services = services
         methods: dict[str, Callable[[dict], Awaitable[dict]]] = {
             "snapshot": self.snapshot, "expert": self.expert, "launch": self.launch,
             "launch_status": self.launch_status, "connect": self.connect, "teams": self.teams,
@@ -228,7 +248,7 @@ class ExpertBusPlugin(ApplicationPluginExtension):
         except RuntimeError:
             return
         alive = [t for t in self._tasks if not t.done() and t.get_loop() is loop]
-        if len(alive) == 2:
+        if len(alive) == 3:
             return
         for t in self._tasks:
             t.cancel()
@@ -236,7 +256,10 @@ class ExpertBusPlugin(ApplicationPluginExtension):
             self._http = None  # a client is bound to the loop it was created on
         self._http_loop = loop
         self._presence_kick = asyncio.Event()
-        self._tasks = [loop.create_task(self._relay_events()), loop.create_task(self._presence_loop())]
+        self._groups_kick = asyncio.Event()
+        self._groups_kick.set()  # first sync at start
+        self._tasks = [loop.create_task(self._relay_events()), loop.create_task(self._presence_loop()),
+                       loop.create_task(self._group_loop())]
 
     async def _broadcast(self, event: str, payload: dict) -> None:
         if self._channel is None:
@@ -279,15 +302,14 @@ class ExpertBusPlugin(ApplicationPluginExtension):
         await self._broadcast(EVENT, {"kind": kind, "data": data})
         if kind in ("instance.online", "instance.offline"):
             self._presence_kick.set()
+        if kind == "team.saved":
+            self._groups_kick.set()
 
     async def _presence_loop(self) -> None:
-        since_full = 0.0
         while True:
             try:
-                full = since_full >= PRESENCE_RESEND_S
-                await self._poll_presence(broadcast=True, resend_all=full)
-                if full:
-                    since_full = 0.0
+                await self._poll_presence(broadcast=True)
+                await self._greet_new_clients()
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -297,9 +319,24 @@ class ExpertBusPlugin(ApplicationPluginExtension):
                 await asyncio.wait_for(self._presence_kick.wait(), timeout=PRESENCE_POLL_S)
             except asyncio.TimeoutError:
                 pass
-            since_full += PRESENCE_POLL_S
 
-    async def _poll_presence(self, *, broadcast: bool, resend_all: bool = False) -> None:
+    async def _greet_new_clients(self) -> None:
+        """Send the current presence snapshot to connections that arrived since the last poll."""
+        clients = getattr(self._channel, "clients", None)
+        if not clients or not hasattr(self._channel, "send_event"):
+            return
+        for ws in list(clients):
+            if ws in self._greeted:
+                continue
+            self._greeted.add(ws)
+            for item in self._presence.values():
+                try:
+                    await self._channel.send_event(ws, PRESENCE_EVENT, item)
+                except Exception:
+                    LOG.debug("presence snapshot to a new client failed", exc_info=True)
+                    break
+
+    async def _poll_presence(self, *, broadcast: bool) -> None:
         try:
             raw = await self._request("GET", "/presence")
         except ServiceError as exc:
@@ -307,7 +344,7 @@ class ExpertBusPlugin(ApplicationPluginExtension):
                 raise
             raw = await self._request("GET", "/experts")
         current = normalize_presence(raw)
-        changed = [v for k, v in current.items() if resend_all or self._presence.get(k) != v]
+        changed = [v for k, v in current.items() if self._presence.get(k) != v]
         gone = [k for k in self._presence if k not in current]
         self._presence = current
         if not broadcast:
@@ -316,6 +353,65 @@ class ExpertBusPlugin(ApplicationPluginExtension):
             await self._broadcast(PRESENCE_EVENT, item)
         for name in gone:
             await self._broadcast(PRESENCE_EVENT, {"member_name": name, "online": False, "instances": 0, "machine": ""})
+
+    # ---- background: saved teams -> native 专家团 ------------------------------------------------
+    async def _group_loop(self) -> None:
+        while True:
+            await self._groups_kick.wait()
+            await asyncio.sleep(GROUP_SYNC_DEBOUNCE_S)
+            self._groups_kick.clear()
+            try:
+                await self.sync_groups()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                LOG.warning("native 专家团 sync failed", exc_info=True)
+                await asyncio.sleep(10.0)
+                self._groups_kick.set()
+
+    async def _agent_server(self, method: Any, params: dict) -> dict:
+        from agent_gateway.routing.e2a_proxy import fetch_agent_unary
+
+        ok, payload = await fetch_agent_unary(
+            agent_client=self._services.agent_client, req_method=method, params=params, session_id=None,
+            user_id=None, channel_id=getattr(self._channel, "channel_id", "web"), label="expert_bus.groups",
+            timeout_seconds=60)
+        if not ok:
+            raise ServiceError(str(payload.get("error") or payload)[:300], str(payload.get("code") or "AGENT_SERVER"))
+        return payload
+
+    async def sync_groups(self) -> dict[str, list[str]]:
+        """Install/refresh one agent_group per saved team and drop the ones whose team is gone."""
+        if self._services is None or getattr(self._services, "agent_client", None) is None:
+            return {}
+        from e2a.message import ReqMethod
+
+        teams, experts = await asyncio.gather(self._request("GET", "/teams"), self._request("GET", "/experts"))
+        teams = [t for t in teams or [] if isinstance(t, dict) and t.get("id")]
+        by_agent = {e["agent_id"]: e for e in experts or [] if isinstance(e, dict) and e.get("agent_id")}
+        data_dir = os.environ.get("JIUWENSWARM_DATA_DIR") or str(Path.home() / ".jiuwenswarm")
+        have = native_groups.installed(Path(data_dir) / ".agent_teams" / "agent_groups" / "local")
+        names = native_groups.display_names(teams)
+        done: dict[str, list[str]] = {"installed": [], "removed": [], "kept": []}
+        wanted = {native_groups.package_id(t["id"]) for t in teams}
+        for pid in sorted(set(have) - wanted):
+            await self._agent_server(ReqMethod.AGENT_GROUPS_UNINSTALL, {"id": pid})
+            done["removed"].append(pid)
+        img_dir = HERE / "frontend" / "dist" / "img"
+        with tempfile.TemporaryDirectory(prefix="expert-bus-groups-") as tmp:
+            for team in teams:
+                pkg, digest = native_groups.build(team, by_agent, img_dir, Path(tmp), names[team["id"]])
+                pid = pkg.name
+                if have.get(pid, ("", ""))[1] == digest:
+                    done["kept"].append(pid)
+                    continue
+                if pid in have:
+                    await self._agent_server(ReqMethod.AGENT_GROUPS_UNINSTALL, {"id": pid})
+                await self._agent_server(ReqMethod.AGENT_GROUPS_IMPORT_LOCAL, {"path": str(pkg)})
+                done["installed"].append(pid)
+        if done["installed"] or done["removed"]:
+            LOG.info("native 专家团: %s", done)
+        return done
 
 
 async def register_extensions(registry: Any) -> list[ExpertBusPlugin]:

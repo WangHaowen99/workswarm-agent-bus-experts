@@ -83,6 +83,9 @@ class Channel:
             frame.update(error=error or "request failed", code=code)
         await ws.send_text(json.dumps(frame, ensure_ascii=False))
 
+    async def send_event(self, ws: Any, event: str, payload: dict, **_: Any) -> None:
+        await ws.send_text(json.dumps({"type": "event", "event": event, "payload": payload}, ensure_ascii=False))
+
     async def broadcast_event(self, event: str, payload: dict, **_: Any) -> None:
         self.events.append((event, payload))
         frame = json.dumps({"type": "event", "event": event, "payload": payload}, ensure_ascii=False)

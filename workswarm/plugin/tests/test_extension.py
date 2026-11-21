@@ -53,10 +53,9 @@ async def call(channel: Channel, method: str, params: dict) -> dict:
     return ws.frames[-1]
 
 
-def test_contributions_rail_and_agent_management_tab():
+def test_contributions_are_one_agent_management_tab():
     navs = [(c.nav_key, c.title, c.entrypoint) for c in ext.ExpertBusPlugin().frontend_contributions()]
-    assert navs == [("app:expert-bus", "在线专家", "index.html"),
-                    ("agent-management:expert-bus", "在线专家", "index.html?embed=1")]
+    assert navs == [("agent-management:expert-bus", "在线专家", "index.html?embed=1")]
 
 
 def test_snapshot_combines_three_reads():
@@ -131,3 +130,48 @@ def test_sse_relay_forwards_page_kinds_only():
     assert channel.events[:2] == [("expert_bus.event", {"kind": "launch.phase", "data": {"job_id": "j1", "phase": "spawning"}}),
                                   ("expert_bus.event", {"kind": "instance.online", "data": {"agent_id": "chart"}})]
     assert plugin._presence_kick.is_set()
+
+
+def test_new_clients_get_the_presence_snapshot_once():
+    routes = {("GET", "/api/presence"): [{"member_name": "chart", "online": True, "instances": 1, "machine": "m"},
+                                         {"member_name": "writer", "online": False, "instances": 0, "machine": ""}]}
+    plugin, channel, _ = plugin_with(routes)
+    early = FakeWs()
+    channel.clients.add(early)
+
+    async def run() -> None:
+        await plugin._poll_presence(broadcast=True)
+        await plugin._greet_new_clients()
+        late = FakeWs()
+        channel.clients.add(late)
+        await plugin._poll_presence(broadcast=True)  # nothing changed: no broadcast
+        await plugin._greet_new_clients()
+        assert [f["payload"]["member_name"] for f in late.frames] == ["chart", "writer"]
+
+    asyncio.run(run())
+    # the early client saw the broadcast and one snapshot, not a second copy
+    assert [f["payload"]["member_name"] for f in early.frames] == ["chart", "writer", "chart", "writer"]
+
+
+def test_native_group_package_binds_team_and_member_env(tmp_path):
+    ng = ext.native_groups
+    team = {"id": "team-1a2b3c4d", "name": "年报经营分析团", "description": "查数、分析、图表、写作、核验、主编。",
+            "created_at": "2026-11-20T10:00:00Z",
+            "stations": [{"station": "查数", "members": [{"agent_id": "material", "display_name": "资料专家", "avatar": "Team-2"}]},
+                         {"station": "分析", "members": [{"agent_id": "finance-analyst", "display_name": "财务分析专家",
+                                                          "avatar": "Team-3"}]}]}
+    experts = {"material": {"description": "查指标并给出页码。"}}
+    img = ext.HERE / "frontend" / "dist" / "img"
+    pkg, digest = ng.build(team, experts, img, tmp_path)
+    assert pkg.name == "eb-team-1a2b3c4d"
+    manifest = json.loads((pkg / "manifest.json").read_text())
+    assert manifest["agents"] == ["leader", "material", "finance-analyst"] and manifest["display_name"]["zh"] == "年报经营分析团"
+    member = json.loads((pkg / "agents" / "material" / "manifest.json").read_text())
+    assert member["runtime"] == {"provider_name": "agentbus", "config": {"env": {"EXPERT_AGENT_ID": "material"}}}
+    assert member["description"] == "查数工位：查指标并给出页码。"
+    assert 'check_team(team="team-1a2b3c4d", goal=' in (pkg / "agents" / "leader" / "AGENT.md").read_text()
+    assert not (pkg / "agents" / "material" / "AGENT.md").exists()
+    assert ng.installed(tmp_path) == {"eb-team-1a2b3c4d": ("team-1a2b3c4d", digest)}
+    assert ng.build(team, experts, img, tmp_path)[1] == digest  # stable: an unchanged team is not reinstalled
+    twin = {**team, "id": "team-9999ffff", "created_at": "2026-11-21T10:00:00Z"}
+    assert ng.display_names([twin, team]) == {"team-1a2b3c4d": "年报经营分析团", "team-9999ffff": "年报经营分析团 · ffff"}
