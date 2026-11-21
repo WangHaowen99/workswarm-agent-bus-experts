@@ -99,7 +99,7 @@ JSON，UTF-8。时间用 ISO8601 + 毫秒，持续时间用秒（float）。
 | `explore_team` | `goal` | `{run_id}`，立即返回 | `ui://expert-bus/explore`：探索树、候选、落工位、「保存为专家团」 |
 | `wait_team` | `run_id` | `{roster:[{station, agent_id, display_name, reason}]}`，阻塞到探索结束 | 无 |
 | `save_team` | `run_id, name` | `{team_id}`（卡片按钮调用，visibility 含 `app`） | 无 |
-| `check_team` | `team, goal?` | `{check_id}`，立即返回；`goal` 是用户原话，写进任务说明 | `ui://expert-bus/readiness`：就绪逐行、离线、局部重探、「仅本次 / 更新专家团」 |
+| `check_team` | `team, goal?` | `{check_id}`，立即返回；`team` 可以是团 id、`eb-<团 id>` 或团名，`goal` 是用户原话，写进任务说明 | `ui://expert-bus/readiness`：就绪逐行、离线、局部重探、「仅本次 / 更新专家团」 |
 | `wait_check` | `check_id` | `{roster:[...]}` | 无 |
 | `apply_check` | `check_id, mode` | `{ok}`（卡片按钮调用） | 无 |
 
@@ -118,5 +118,6 @@ JSON，UTF-8。时间用 ISO8601 + 毫秒，持续时间用秒（float）。
 - 在线状态事件（需要 WorkSwarm 前端补丁）：WS 事件 `team.member.presence`，`{member_name, online:bool, instances:int, machine:str}`，由插件后端（Gateway 进程内）订阅服务 `/api/events` 后广播；前端按 member_name 在头像右下角画点。
 - 插件 `expert-bus` 只贡献「专家管理 → 在线专家」页签（补丁 c 的 `agent-management:` 槽位），不占导航栏；新连上的客户端在 2 秒内单独收到一份在线状态快照。
 - 成员把专家的正文写进团队共享产物目录（`<team-context>` 里的「最终产物目录」）：`<task_id>-<agent_id>.md`，完成说明第一行是这个路径。
-- 原生专家团：每个保存的团同步成 agent_group 包 `eb-<团 id>`（插件经 Agent Server 的 `agent_groups.import_local / uninstall`，启动时和 `team.saved` / `team.deleted` 时）。`leader` 模板的 AGENT.md 写明先 `check_team(team=<团 id>)`；成员模板 `runtime = {provider_name: agentbus, config.env.EXPERT_AGENT_ID: <agent_id>}`。在 WorkSwarm 里 `dispatch_mode: scheduled` 时绑定专家团不预建成员，所以就绪卡片先于成员出现。
+- 原生专家团：每个保存的团同步成 agent_group 包 `eb-<团 id>`（插件经 Agent Server 的 `agent_groups.import_local / uninstall`，启动时和 `team.saved` / `team.deleted` 时；WS 方法 `plugin.expert_bus.sync_groups` 手动重同步）。包里只有 `leader` 模板，AGENT.md 写明先 `check_team(team=<团 id>)`。成员不做模板：这个 WorkSwarm 绑定专家团时会在 `build_team` 把成员模板预建成名册（调度模式下也一样），成员会先于就绪检查出现、离线的换不掉，而且多数按本地模型成员启动而不是 agentbus。`native_groups.build(with_members=True)` 仍能生成成员模板（`runtime = {provider_name: agentbus, config.env.EXPERT_AGENT_ID: <agent_id>}`），留给不预建成员的宿主。
+- 负责人第一轮只看得到身份段和工具列表（团队准则随 `build_team` 的结果才到），所以服务把已保存的专家团（名称、团 id、`eb-` 包名、描述）写进 `check_team` 的说明，`explore_team` 的说明写明「只有没有合适的已保存专家团时才调用」；保存、更新、删除专家团时即时刷新。
 - 插件页的「使用该专家团 / 重新探索」在宿主里开新的集群模式会话：派发宿主事件 `jiuwen:new-conversation {mode:"team", skillName:"expert-team", suffixText}`（输入框里是技能 chip 加请求文字，用户补全后发送）。

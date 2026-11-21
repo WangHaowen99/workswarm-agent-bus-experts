@@ -26,6 +26,11 @@ if TYPE_CHECKING:
 EXPLORE_URI = "ui://expert-bus/explore"
 READINESS_URI = "ui://expert-bus/readiness"
 BUTTON = {"ui": {"visibility": ["model", "app"]}}
+EXPLORE_DESC = ("首次组队：为用户的任务在 Agent Bus 上按六个工位（查数→分析→图表→写作→核验→主编）探索在线专家，"
+                "同一工位有竞争者时试答择优。专家自带数据和工具（如工商银行 2025 年度报告全文与逐页索引），不用先自己查资料。"
+                "立即返回 run_id，探索过程以卡片实时显示在对话里；接着调用 wait_team 拿到名单和派工方案。")
+CHECK_DESC = ("用已保存的专家团组队：检查这个专家团（team 填团 id、eb-<团 id> 或团名）是否就绪，逐个成员核对在线实例与能力卡片，"
+              "离线的工位局部重探找替补。goal 填用户的任务原话。立即返回 check_id，过程以卡片显示；接着调用 wait_check 拿到名单和派工方案。")
 
 PLACEHOLDER = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>{title}</title>
 <style>body{{font:13px -apple-system,"PingFang SC",sans-serif;color:#52525b;margin:16px}}</style></head>
@@ -79,10 +84,7 @@ def build_mcp(s: "Services") -> MCPServer:
         apps.add_resource(CardResource(uri=uri, name=uri.rsplit("/", 1)[-1], title=title, mime_type=APP_MIME_TYPE,
                                        meta=csp_meta, path=s.settings.cards_dir / file, base_url=origin))
 
-    @apps.tool(resource_uri=EXPLORE_URI, name="explore_team",
-               description="组队第一步：为用户的任务在 Agent Bus 上按六个工位（查数→分析→图表→写作→核验→主编）探索在线专家，"
-                           "同一工位有竞争者时试答择优。专家自带数据和工具（如工商银行 2025 年度报告全文与逐页索引），"
-                           "不用先自己查资料。立即返回 run_id，探索过程以卡片实时显示在对话里；接着调用 wait_team 拿到名单和派工方案。")
+    @apps.tool(resource_uri=EXPLORE_URI, name="explore_team", description=EXPLORE_DESC)
     async def explore_team(goal: str, stations: list[str] | None = None) -> CallToolResult:
         run = await s.explore.start(goal, stations)
         return _result({"run_id": run.run_id, "explorer": run.explorer,
@@ -113,9 +115,7 @@ def build_mcp(s: "Services") -> MCPServer:
             return _fail(str(exc))
         return _result({"team_id": team["id"]})
 
-    @apps.tool(resource_uri=READINESS_URI, name="check_team",
-               description="检查已保存的专家团（团 id 或团名）是否就绪：逐个成员核对在线实例与能力卡片，"
-                           "离线的工位局部重探找替补。goal 填用户的任务原话。立即返回 check_id，过程以卡片显示；接着调用 wait_check。")
+    @apps.tool(resource_uri=READINESS_URI, name="check_team", description=CHECK_DESC)
     async def check_team(team: str, goal: str = "") -> CallToolResult:
         found = s.teams.get(team)
         if found is None:
@@ -156,6 +156,25 @@ def build_mcp(s: "Services") -> MCPServer:
     server = MCPServer("expert-bus", version="0.1.0", extensions=[apps],
                        instructions="Agent Bus 上的专家组队：explore_team → wait_team → spawn_teammate；"
                                     "已有专家团用 check_team → wait_check。")
+    def describe_saved_teams() -> None:
+        """The leader's first turn sees only tool descriptions (WorkSwarm adds the team prompt and a bound
+        专家团 after build_team), so the saved teams are named where it chooses between the two tools."""
+        teams = s.teams.list()[:8]
+        if teams:
+            lines = "".join(f"\n- {t['name']}（team={t['id']}；WorkSwarm 专家团 eb-{t['id']}）：{t.get('description') or ''}"
+                            for t in teams)
+            check = (CHECK_DESC + "\n已保存的专家团：" + lines +
+                     "\n用户选了或点名了其中某个专家团，或任务和某个团对得上时，第一个工具调用就是本工具（team 填它的 id），"
+                     "不要调用 explore_team。")
+            explore = EXPLORE_DESC + "只有没有合适的已保存专家团时才调用（已保存的专家团见 check_team 的说明）。"
+        else:
+            check = CHECK_DESC + "\n现在还没有保存的专家团。"
+            explore = EXPLORE_DESC + "现在还没有保存的专家团：组队的第一个工具调用就是本工具。"
+        server._tool_manager.get_tool("check_team").description = check  # noqa: SLF001
+        server._tool_manager.get_tool("explore_team").description = explore  # noqa: SLF001
+
+    s.teams.listeners.append(describe_saved_teams)
+    describe_saved_teams()
     ro = ToolAnnotations(read_only_hint=True)
     server.add_tool(wait_team, name="wait_team", annotations=ro,
                     description="阻塞到探索结束，返回名单 roster（每个工位选中的专家及理由）。")

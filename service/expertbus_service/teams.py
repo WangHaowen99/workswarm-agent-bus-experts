@@ -6,7 +6,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .config import iso
 
@@ -16,12 +16,17 @@ class TeamStore:
         self.path = path
         self.teams: dict[str, dict[str, Any]] = {}
         self._lock = threading.Lock()
+        self.listeners: list[Callable[[], None]] = []  # called after every change
         if path and path.exists():
             try:
                 raw = json.loads(path.read_text(encoding="utf-8"))
                 self.teams = {t["id"]: t for t in raw.get("teams", []) if isinstance(t, dict) and t.get("id")}
             except (OSError, ValueError, KeyError):
                 self.teams = {}
+
+    def _changed(self) -> None:
+        for fn in self.listeners:
+            fn()
 
     def _flush(self) -> None:
         if not self.path:
@@ -35,9 +40,12 @@ class TeamStore:
         return sorted(self.teams.values(), key=lambda t: t.get("created_at", ""), reverse=True)
 
     def get(self, ref: str) -> dict[str, Any] | None:
-        """By id, else by exact name (newest first)."""
+        """By id (or WorkSwarm's native package id eb-<id>), else by exact name (newest first)."""
+        ref = ref.strip()
         if ref in self.teams:
             return self.teams[ref]
+        if ref.startswith("eb-") and ref[3:] in self.teams:
+            return self.teams[ref[3:]]
         return next((t for t in self.list() if t.get("name") == ref), None)
 
     def create(self, name: str, description: str, stations: list[dict[str, Any]], **extra: Any) -> dict[str, Any]:
@@ -46,6 +54,7 @@ class TeamStore:
         with self._lock:
             self.teams[team["id"]] = team
             self._flush()
+        self._changed()
         return team
 
     def update(self, team: dict[str, Any]) -> dict[str, Any]:
@@ -53,6 +62,7 @@ class TeamStore:
             team["updated_at"] = iso(time.time())
             self.teams[team["id"]] = team
             self._flush()
+        self._changed()
         return team
 
     def delete(self, team_id: str) -> bool:
@@ -60,4 +70,6 @@ class TeamStore:
             found = self.teams.pop(team_id, None) is not None
             if found:
                 self._flush()
+        if found:
+            self._changed()
         return found

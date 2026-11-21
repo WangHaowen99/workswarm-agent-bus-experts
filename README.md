@@ -64,7 +64,7 @@ workswarm/env/stop.sh && workswarm/env/start.sh
 - `agentbus` 以自定义 agent 安装并在 `modes.team.jiuwen_team.external_cli_agents` 启用；`start.sh` 给 agent server 导出 `AGENTBUS_CALLER_CONFIG`、`AGENTBUS_SERVICE_URL`。
 - MCP 服务 `expert_bus` 写进 `config.yaml mcp.servers`：集群模式按全局列表给团队负责人挂工具（网页单 Agent 模式不读它）。`progressive_tool_enabled: false`，负责人直接看到 MCP 工具。
 - `dispatch_mode: scheduled`：负责人按工位建任务并指派，调度器按依赖开工；绑定专家团时不预建成员，就绪检查先于成员出现。
-- 技能 `expert-team` 是负责人的打法，同时写进 `agents.agent_leader.system_prompt`（团队提示词的静态段）。这套实例里的集群模式负责人一律先用 Agent Bus 组队。
-- 插件以链接放进 `domain/application_plugins/expert-bus`，只贡献「专家管理 → 在线专家」页签；保存的专家团同步成原生专家团 `eb-<团 id>`。
+- 负责人怎么走由 MCP 工具说明和 `wait_team` / `wait_check` 的返回决定：这个版本里负责人第一轮只看得到身份段和工具列表（团队准则随 `build_team` 的结果才到，`agents.agent_leader.system_prompt` 到不了它），所以服务把已保存的专家团写进 `check_team` / `explore_team` 的说明，探索或检查结束时把派工方案（`spawn`、`tasks`、`say`）交给负责人照抄。技能 `expert-team` 是同一套打法的文字版，装在技能库里，可以用「/」挂到消息上。
+- 插件以链接放进 `domain/application_plugins/expert-bus`，只贡献「专家管理 → 在线专家」页签；保存的专家团同步成原生专家团 `eb-<团 id>`（只有负责人模板，原因见 `workswarm/plugin/native_groups.py`）。
 
 端到端：`/tmp/pwvenv/bin/python workswarm/env/verify/e2e_stories.py story1|story2|online [--record]`，截图和时间线在 `.local/e2e/<故事>/`。
