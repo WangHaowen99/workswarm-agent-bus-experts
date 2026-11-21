@@ -1,11 +1,14 @@
 """Run one streaming A2A expert and keep it registered on the Agent Bus.
 
-    python -m expertbus_expert.host --role demo --port 19101 \
-        --bus .local/bus/expert.json --advertise-host host.docker.internal
+    python -m expertbus_expert.host --role material --port 19111 \
+        --bus .local/bus/expert.json --advertise-host host.docker.internal --machine mac-local
 
 The role produces stream-profile events (see stream_profile.py); this module
 turns them into A2A status updates and a final "answer" artifact, enforces the
 instance's max concurrency, and runs the registrar next to the server.
+
+stdout carries one JSON line per lifecycle step, read by the node agent:
+starting → loading → serving → registered → heartbeat (… deregistered).
 """
 from __future__ import annotations
 
@@ -15,7 +18,7 @@ import json
 import logging
 import signal
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import uvicorn
 from a2a.helpers.proto_helpers import new_message, new_task_from_user_message
@@ -40,9 +43,19 @@ RPC_PATH = "/a2a/jsonrpc/"
 class ExpertExecutor(AgentExecutor):
     """Bridge a Role's event stream onto the A2A event queue."""
 
-    def __init__(self, role: Role, max_concurrency: int) -> None:
+    def __init__(self, role: Role, max_concurrency: int, machine: str = "",
+                 instance: Callable[[], str | None] = lambda: None) -> None:
         self.role = role
         self.slots = asyncio.Semaphore(max_concurrency)
+        self.machine = machine
+        self.instance = instance
+
+    async def _emit(self, updater: TaskUpdater, task: Any, event: dict[str, Any]) -> None:
+        await updater.update_status(
+            TaskState.TASK_STATE_WORKING,
+            message=new_message([Part(data=to_value(event))], task_id=task.id, context_id=task.context_id),
+            metadata={"profile": PROFILE},
+        )
 
     async def execute(self, context: RequestContext, event_queue: EventQueue) -> None:
         task = context.current_task
@@ -51,31 +64,41 @@ class ExpertExecutor(AgentExecutor):
             await event_queue.enqueue_event(task)
         updater = TaskUpdater(event_queue, task.id, task.context_id)
         if self.slots.locked():
+            LOG.info("task %s rejected: busy", task.id)
             await updater.reject(new_message([Part(text="BUSY: all slots of this instance are in use")]))
             return
         async with self.slots:
+            started = asyncio.get_running_loop().time()
+            LOG.info("task %s start: %s", task.id, context.get_user_input()[:60].replace("\n", " "))
             await updater.start_work()
+            await self._emit(updater, task, {"type": "phase", "name": "start", "instance": self.instance() or "",
+                                             "machine": self.machine})
             text: list[str] = []
             result: dict[str, Any] | None = None
-            async for event in self.role.run(context.get_user_input(), context.metadata):
-                kind = event.get("type")
-                if kind == "final":
-                    result = event.get("result")
-                    if event.get("text") is not None:
-                        text = [event["text"]]
-                    continue
-                if kind == "text":
-                    text.append(event.get("delta", ""))
-                await updater.update_status(
-                    TaskState.TASK_STATE_WORKING,
-                    message=new_message([Part(data=to_value(event))], task_id=task.id, context_id=task.context_id),
-                    metadata={"profile": PROFILE},
-                )
+            try:
+                async for event in self.role.run(context.get_user_input(), context.metadata):
+                    kind = event.get("type")
+                    if kind == "final":
+                        result = event.get("result")
+                        if event.get("text") is not None:
+                            text = [event["text"]]
+                        continue
+                    if kind == "phase" and event.get("name") == "start":
+                        continue  # the host already sent it
+                    if kind == "text":
+                        text.append(event.get("delta", ""))
+                    await self._emit(updater, task, event)
+            except Exception as exc:  # report, don't hang the caller
+                LOG.exception("role %s failed", self.role.agent_id)
+                await updater.failed(new_message([Part(text=f"{type(exc).__name__}: {str(exc)[:300]}")],
+                                                 task_id=task.id, context_id=task.context_id))
+                return
             parts = [Part(text="".join(text))]
             if result is not None:
                 parts.append(Part(data=to_value({"type": "result", **result})))
             await updater.add_artifact(parts, name="answer", last_chunk=True)
             await updater.complete()
+            LOG.info("task %s done in %.1fs", task.id, asyncio.get_running_loop().time() - started)
 
     async def cancel(self, context: RequestContext, event_queue: EventQueue) -> None:
         if context.current_task is not None:
@@ -87,7 +110,7 @@ def build_card(role: Role, url: str) -> AgentCard:
     from google.protobuf import struct_pb2
     params = struct_pb2.Struct()
     params.update({"display_name": role.display_name, "avatar": role.avatar, "category": role.category,
-                   "stream_profile": PROFILE})
+                   "stream_profile": PROFILE, "publisher": role.publisher})
     return AgentCard(
         name=role.agent_id,
         description=role.description,
@@ -107,8 +130,9 @@ def card_json(card: AgentCard) -> dict[str, Any]:
     return json_format.MessageToDict(card)
 
 
-def build_app(role: Role, card: AgentCard, max_concurrency: int) -> FastAPI:
-    handler = DefaultRequestHandler(agent_executor=ExpertExecutor(role, max_concurrency),
+def build_app(role: Role, card: AgentCard, max_concurrency: int, machine: str = "",
+              instance: Callable[[], str | None] = lambda: None) -> FastAPI:
+    handler = DefaultRequestHandler(agent_executor=ExpertExecutor(role, max_concurrency, machine, instance),
                                     task_store=InMemoryTaskStore(), agent_card=card)
     app = FastAPI()
 
@@ -133,20 +157,29 @@ def build_app(role: Role, card: AgentCard, max_concurrency: int) -> FastAPI:
 
 async def main_async(args: argparse.Namespace) -> None:
     bus = json.loads(Path(args.bus).read_text(encoding="utf-8"))
-    role = load_role(args.role, args.config)
-    url = f"http://{args.advertise_host}:{args.port}{RPC_PATH}"
-    card = build_card(role, url)
-    app = build_app(role, card, args.max_concurrency)
+    role = load_role(args.role, args.config, model=args.model, index=args.index)
     stop = asyncio.Event()
 
     def report(state: str, info: dict[str, Any]) -> None:
         line = {"agent": role.agent_id, "state": state, **info}
         print(json.dumps(line, ensure_ascii=False), flush=True)
 
+    report("starting", {"port": args.port, "machine": args.machine})
+    report("loading", {})
+    started = asyncio.get_running_loop().time()
+    await role.load()
+    load_seconds = round(asyncio.get_running_loop().time() - started, 2)
+    url = f"http://{args.advertise_host}:{args.port}{RPC_PATH}"
+    card = build_card(role, url)
+    reg_box: dict[str, Registration] = {}
+    app = build_app(role, card, args.max_concurrency, args.machine,
+                    lambda: reg_box["reg"].instance_id if "reg" in reg_box else None)
+
     reg = Registration(rdc_url=bus["rdc_url"], registry_token=bus["registry_token"], tenant=bus["tenant"],
                        agent_id=role.agent_id, address=args.advertise_host, port=args.port, endpoint_path=RPC_PATH,
                        card=card_json(card), max_concurrency=args.max_concurrency, region=args.machine,
                        on_state=report)
+    reg_box["reg"] = reg
     server = uvicorn.Server(uvicorn.Config(app, host=args.bind, port=args.port, log_level="warning"))
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -156,11 +189,10 @@ async def main_async(args: argparse.Namespace) -> None:
         await server.serve()
         stop.set()
 
-    report("starting", {"port": args.port, "machine": args.machine})
     serving = asyncio.create_task(serve())
     while not server.started and not serving.done():
         await asyncio.sleep(0.05)
-    report("serving", {"url": url})
+    report("serving", {"url": url, "load_seconds": load_seconds})
     registrar = asyncio.create_task(reg.run(stop))
     await stop.wait()
     server.should_exit = True
@@ -177,9 +209,12 @@ def main() -> None:
                    help="address the Gateway uses to reach this instance")
     p.add_argument("--machine", default="local", help="machine label reported to RDC as region")
     p.add_argument("--max-concurrency", type=int, default=1)
+    p.add_argument("--model", help="model name (default: EXPERT_MODEL, then MODEL_NAME in models.env)")
+    p.add_argument("--index", help="page index JSON (default ~/.cache/expert-bus/data/icbc-2025/pages.json)")
     p.add_argument("--bus", required=True, help="bus client config JSON (rdc_url, registry_token, tenant)")
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per heartbeat is noise
     asyncio.run(main_async(args))
 
 

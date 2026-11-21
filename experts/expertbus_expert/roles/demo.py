@@ -9,7 +9,6 @@ from . import Role
 
 class DemoRole(Role):
     async def run(self, user_input: str, metadata: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
-        yield {"type": "phase", "name": "start"}
         for chunk in ("先确认要回答的问题，", "再查一下数据。"):
             yield {"type": "reasoning", "delta": chunk}
             await asyncio.sleep(0.2)

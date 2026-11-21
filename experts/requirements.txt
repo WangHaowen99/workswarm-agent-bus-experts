@@ -1,0 +1,10 @@
+# expert host (A2A server, registrar, model client)
+a2a-sdk[http-server]==1.0.0
+fastapi
+uvicorn
+httpx
+protobuf
+# page index of the annual report PDF (experts/data/build_index.py)
+pypdf>=5
+# tests
+pytest
