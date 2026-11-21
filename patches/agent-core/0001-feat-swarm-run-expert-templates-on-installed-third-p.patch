@@ -1,0 +1,325 @@
+From baf2b618d02f79cd10750bf874b7a3014c95ef1c Mon Sep 17 00:00:00 2001
+From: WangHaowen99 <22338579+WangHaowen99@users.noreply.github.com>
+Date: Sat, 21 Nov 2026 08:25:22 +0800
+Subject: [PATCH] feat(swarm): run expert templates on installed third-party
+ harness providers
+
+An AgentTemplate's runtime.provider_name may now name any installed
+third-party harness provider (entry point group openjiuwen.harness_providers
+or an in-process registration), not only codex / claudecode. Such a template
+runs as the external CLI kind of the same name, so AgentGroup members,
+spawn_expert and swarmflow expert entries start it through the existing
+provider member backend.
+
+- cli_agent_for_provider maps a third-party provider to its own name when
+  backend_for resolves it as a provider backend; built-in non-member
+  providers (native, dsh) and unknown names stay unsupported.
+- Third-party runtimes accept runtime.config keys skill_conflict,
+  system_prompt_mode and env. env carries per-member parameters (e.g.
+  EXPERT_AGENT_ID) into the provider environment; loader/interpreter
+  variables (PATH, HOME, NODE_OPTIONS, LD_*, DYLD_*, PYTHON*) and the
+  OPENJIUWEN_* namespace are rejected.
+- sdk_paths, tools, rails, subagents and mcps stay rejected.
+- merge_external_cli_config adds template env keys the team's declared
+  config does not set; declared values win.
+
+Codex and Claude Code templates keep their mapping, config keys and errors
+(apart from the wording of the unsupported-provider message).
+---
+ openjiuwen/agent_teams/external/manifest.py   |  61 +++++++--
+ .../external/test_external_cli_spawn.py       |  19 +++
+ .../agent_teams/external/test_manifest.py     | 119 +++++++++++++++++-
+ 3 files changed, 187 insertions(+), 12 deletions(-)
+
+diff --git a/openjiuwen/agent_teams/external/manifest.py b/openjiuwen/agent_teams/external/manifest.py
+index 8355d483..0a483694 100644
+--- a/openjiuwen/agent_teams/external/manifest.py
++++ b/openjiuwen/agent_teams/external/manifest.py
+@@ -5,6 +5,8 @@
+ 
+ from __future__ import annotations
+ 
++import re
++
+ from openjiuwen.agent_teams.schema.team import ExternalCliAgentSpec
+ from openjiuwen.harness.schema.extension_spec import AgentTemplateSpec
+ from openjiuwen.harness_providers.factory import resolve_provider
+@@ -20,11 +22,41 @@ _CONFIG_FIELDS = {
+     "claude_turn_idle_timeout_s",
+     "claude_max_buffer_size",
+ }
++# runtime.config keys a template may set for a third-party harness provider.
++# ``env`` carries per-member parameters (e.g. which remote agent the member
++# stands for) into the provider's environment.
++_THIRD_PARTY_CONFIG_FIELDS = {"skill_conflict", "system_prompt_mode", "env"}
++_ENV_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
++# Variables that change which code the provider process loads, plus the
++# team-join namespace; a template must not set them.
++_RESERVED_ENV_KEY = re.compile(r"(PATH|HOME|NODE_OPTIONS|(LD_|DYLD_|PYTHON|OPENJIUWEN_).*)", re.IGNORECASE)
+ 
+ 
+ def cli_agent_for_provider(provider: str | None) -> str | None:
+-    """The CLI kind an AgentTemplate runtime provider runs as, or ``None`` when unsupported."""
+-    return _PROVIDER_TO_CLI.get(provider or "")
++    """The CLI kind an AgentTemplate runtime provider runs as, or ``None`` when unsupported.
++
++    Codex and Claude Code run on their SDK backends; an installed third-party
++    harness provider runs as the CLI kind of the same name.
++    """
++    if not provider:
++        return None
++    if provider in _PROVIDER_TO_CLI:
++        return _PROVIDER_TO_CLI[provider]
++    # Imported here: the backend registry imports this package's schema users.
++    from openjiuwen.agent_teams.external.cli_agent.backends import backend_for
++
++    backend = backend_for(provider)
++    return provider if backend is not None and backend.kind == "provider" else None
++
++
++def _validate_template_env(env: object) -> None:
++    if not isinstance(env, dict) or not all(isinstance(value, str) for value in env.values()):
++        raise ValueError("runtime.config.env must map variable names to strings")
++    for key in env:
++        if not isinstance(key, str) or not _ENV_KEY.fullmatch(key):
++            raise ValueError(f"runtime.config.env has an invalid variable name: {key!r}")
++        if _RESERVED_ENV_KEY.fullmatch(key):
++            raise ValueError(f"runtime.config.env cannot set {key}")
+ 
+ 
+ def external_cli_agent_spec_from_template(
+@@ -36,8 +68,12 @@ def external_cli_agent_spec_from_template(
+     if runtime is None:
+         return None
+     provider = runtime.provider_name
+-    if provider not in _PROVIDER_TO_CLI:
+-        raise ValueError("runtime.provider_name must be 'codex' or 'claudecode'")
++    cli_agent = cli_agent_for_provider(provider)
++    if cli_agent is None:
++        raise ValueError(
++            "runtime.provider_name must be 'codex' or 'claudecode', or an installed "
++            f"third-party harness provider; got {provider!r}"
++        )
+     expected_version = resolve_provider(provider).card.implementation_version
+     if runtime.provider_version is not None and runtime.provider_version != expected_version:
+         raise ValueError(
+@@ -46,11 +82,15 @@ def external_cli_agent_spec_from_template(
+         )
+     if runtime.sdk_paths:
+         raise ValueError(
+-            "runtime.sdk_paths is not supported for built-in Codex/Claude Code providers"
++            "runtime.sdk_paths is not supported for external runtimes; install the provider package instead"
+         )
+-    unknown_config = sorted(set(runtime.config) - _CONFIG_FIELDS)
++    third_party = provider not in _PROVIDER_TO_CLI
++    allowed_config = _THIRD_PARTY_CONFIG_FIELDS if third_party else _CONFIG_FIELDS
++    unknown_config = sorted(set(runtime.config) - allowed_config)
+     if unknown_config:
+         raise ValueError(f"runtime.config cannot set: {', '.join(unknown_config)}")
++    if "env" in runtime.config:
++        _validate_template_env(runtime.config["env"])
+     unsupported = [
+         name
+         for name in ("tools", "rails", "subagents", "mcps")
+@@ -63,7 +103,7 @@ def external_cli_agent_spec_from_template(
+ 
+     return ExternalCliAgentSpec.model_validate(
+         {
+-            "cli_agent": _PROVIDER_TO_CLI[provider],
++            "cli_agent": cli_agent,
+             "skill_conflict": "append",
+             **runtime.config,
+             "skills": [skill.model_dump(mode="json") for skill in template.skills],
+@@ -80,8 +120,9 @@ def merge_external_cli_config(
+     The team's declared config for the CLI kind is the base — it holds the
+     host deployment knowledge (command, cwd, env, SSH transport, built-in
+     model catalog ...). The template adds only what belongs to the expert:
+-    its skills (appended after the declared ones), ``skill_conflict``, and the
+-    ``runtime.config`` keys it sets to a non-default value.
++    its skills (appended after the declared ones), ``skill_conflict``, the
++    ``runtime.config`` keys it sets to a non-default value, and its ``env``
++    variables the declared config does not set.
+ 
+     Raises:
+         ValueError: The two configs are for different CLI kinds.
+@@ -96,6 +137,8 @@ def merge_external_cli_config(
+         value = getattr(template_config, name)
+         if value != ExternalCliAgentSpec.model_fields[name].get_default():
+             overlay[name] = value
++    if template_config.env:
++        overlay["env"] = {**template_config.env, **declared.env}
+     skills = list(declared.skills)
+     for skill in template_config.skills:
+         if skill not in skills:
+diff --git a/tests/unit_tests/agent_teams/external/test_external_cli_spawn.py b/tests/unit_tests/agent_teams/external/test_external_cli_spawn.py
+index 93268a02..36afad05 100644
+--- a/tests/unit_tests/agent_teams/external/test_external_cli_spawn.py
++++ b/tests/unit_tests/agent_teams/external/test_external_cli_spawn.py
+@@ -578,6 +578,25 @@ async def test_build_cli_runtime_dispatches_third_party_provider(acme_provider):
+     assert context.agent_id == "ext_team_dev-1"
+ 
+ 
++@pytest.mark.asyncio
++@pytest.mark.level0
++async def test_third_party_provider_receives_member_env(acme_provider):
++    token = set_session_id("sess-1")
++    try:
++        runtime = await build_cli_runtime(
++            _ctx(member="material", cli_agent="acme"),
++            inject_mcp=False,
++            extra_env={"EXPERT_AGENT_ID": "material", "OPENJIUWEN_TEAM_JOIN": "spoofed"},
++        )
++    finally:
++        reset_session_id(token)
++
++    env = runtime.harness.config["env"]
++    assert env["EXPERT_AGENT_ID"] == "material"
++    assert env["OPENJIUWEN_TEAM_JOIN"] != "spoofed", "the team-join descriptor always wins"
++    assert runtime._context_source.agent_name == "material"
++
++
+ @pytest.mark.asyncio
+ @pytest.mark.level0
+ async def test_third_party_provider_without_mcp_tools_gets_no_team_server():
+diff --git a/tests/unit_tests/agent_teams/external/test_manifest.py b/tests/unit_tests/agent_teams/external/test_manifest.py
+index d6c79dc9..8b5fd58a 100644
+--- a/tests/unit_tests/agent_teams/external/test_manifest.py
++++ b/tests/unit_tests/agent_teams/external/test_manifest.py
+@@ -1,14 +1,25 @@
+ # coding: utf-8
+ # Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+ 
++from collections.abc import Iterator
+ from pathlib import Path
+ 
+ import pytest
+ 
+-from openjiuwen.agent_teams.external.manifest import external_cli_agent_spec_from_template
++from openjiuwen.agent_teams.external.manifest import (
++    cli_agent_for_provider,
++    external_cli_agent_spec_from_template,
++    merge_external_cli_config,
++)
++from openjiuwen.agent_teams.schema.team import ExternalCliAgentSpec
+ from openjiuwen.core.single_agent.schema.agent_card import AgentCard
+-from openjiuwen.harness.schema.extension_spec import AgentRuntimeSpec, AgentTemplateSpec, SkillSpec
+-from openjiuwen.harness_providers.factory import resolve_provider
++from openjiuwen.harness.schema.extension_spec import AgentRuntimeSpec, AgentTemplateSpec, McpServerSpec, SkillSpec
++from openjiuwen.harness_protocol import HarnessCard
++from openjiuwen.harness_providers.factory import (
++    register_harness_provider,
++    resolve_provider,
++    unregister_harness_provider,
++)
+ 
+ 
+ @pytest.mark.parametrize(
+@@ -103,3 +114,105 @@ def test_external_manifest_rejects_explicit_mismatched_provider_version(
+ 
+     with pytest.raises(ValueError, match=f"runtime requires {provider_name}"):
+         external_cli_agent_spec_from_template(template)
++
++
++class _ThirdPartyProvider:
++    """A minimal installed-provider stand-in."""
++
++    @property
++    def card(self) -> HarnessCard:
++        return HarnessCard(name="bus", implementation_version="1.0.0")
++
++    @staticmethod
++    def create(config: dict) -> object:
++        return config
++
++
++@pytest.fixture
++def third_party_provider() -> Iterator[str]:
++    register_harness_provider("bus-agent", _ThirdPartyProvider)
++    try:
++        yield "bus-agent"
++    finally:
++        unregister_harness_provider("bus-agent")
++
++
++def _third_party_template(provider_name: str, **runtime: object) -> AgentTemplateSpec:
++    return AgentTemplateSpec(
++        agent_card=AgentCard(id="material", name="Material", description="Remote expert"),
++        runtime=AgentRuntimeSpec.model_validate({"provider_name": provider_name, **runtime}),
++    )
++
++
++def test_third_party_provider_runs_as_cli_kind_of_same_name(third_party_provider: str) -> None:
++    template = _third_party_template(
++        third_party_provider,
++        provider_version="1.0.0",
++        config={"env": {"EXPERT_AGENT_ID": "material"}, "system_prompt_mode": "append"},
++    )
++
++    config = external_cli_agent_spec_from_template(template)
++
++    assert cli_agent_for_provider(third_party_provider) == third_party_provider
++    assert config is not None
++    assert config.cli_agent == third_party_provider
++    assert config.env == {"EXPERT_AGENT_ID": "material"}
++    assert config.skill_conflict == "append"
++
++
++@pytest.mark.parametrize("provider_name", ["native", "dsh", "not-installed"])
++def test_unsupported_provider_is_rejected(provider_name: str) -> None:
++    assert cli_agent_for_provider(provider_name) is None
++    with pytest.raises(ValueError, match="installed third-party harness provider"):
++        external_cli_agent_spec_from_template(_third_party_template(provider_name))
++
++
++@pytest.mark.parametrize(
++    ("runtime", "message"),
++    [
++        ({"sdk_paths": ["provider.whl"]}, "sdk_paths is not supported"),
++        ({"config": {"codex_turn_idle_retries": 1}}, "runtime.config cannot set: codex_turn_idle_retries"),
++        ({"config": {"env": {"LD_PRELOAD": "x.so"}}}, "cannot set LD_PRELOAD"),
++        ({"config": {"env": {"PATH": "/tmp"}}}, "cannot set PATH"),
++        ({"config": {"env": {"BAD-NAME": "1"}}}, "invalid variable name"),
++        ({"config": {"env": {"COUNT": 1}}}, "must map variable names to strings"),
++    ],
++)
++def test_third_party_runtime_rejects_unsupported_settings(
++    third_party_provider: str,
++    runtime: dict,
++    message: str,
++) -> None:
++    with pytest.raises(ValueError, match=message):
++        external_cli_agent_spec_from_template(_third_party_template(third_party_provider, **runtime))
++
++
++def test_third_party_runtime_rejects_deep_agent_sections(third_party_provider: str) -> None:
++    template = _third_party_template(third_party_provider)
++    template.mcps = [McpServerSpec(server_name="search", command="search-mcp")]
++
++    with pytest.raises(ValueError, match="external runtime does not support: mcps"):
++        external_cli_agent_spec_from_template(template)
++
++
++def test_builtin_provider_still_rejects_env() -> None:
++    template = AgentTemplateSpec(
++        agent_card=AgentCard(id="reviewer", name="Reviewer", description="Reviews code"),
++        runtime=AgentRuntimeSpec(provider_name="codex", config={"env": {"EXPERT_AGENT_ID": "x"}}),
++    )
++    with pytest.raises(ValueError, match="runtime.config cannot set: env"):
++        external_cli_agent_spec_from_template(template)
++
++
++def test_merge_keeps_declared_env_and_adds_template_env(third_party_provider: str) -> None:
++    declared = ExternalCliAgentSpec(cli_agent=third_party_provider, env={"BUS_URL": "http://host", "TENANT": "a"})
++    template = external_cli_agent_spec_from_template(
++        _third_party_template(
++            third_party_provider,
++            config={"env": {"EXPERT_AGENT_ID": "material", "BUS_URL": "http://template"}},
++        )
++    )
++
++    merged = merge_external_cli_config(declared, template)
++
++    assert merged.env == {"EXPERT_AGENT_ID": "material", "BUS_URL": "http://host", "TENANT": "a"}
+-- 
+2.53.0
+

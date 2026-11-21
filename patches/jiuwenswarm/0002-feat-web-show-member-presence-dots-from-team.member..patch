@@ -1,0 +1,241 @@
+From b8878e5a99af14416efc5d09155215397d02f13e Mon Sep 17 00:00:00 2001
+From: WangHaowen99 <22338579+WangHaowen99@users.noreply.github.com>
+Date: Sat, 21 Nov 2026 08:27:21 +0800
+Subject: [PATCH 2/4] feat(web): show member presence dots from
+ team.member.presence events
+
+Host plugins can report whether the service behind a team member is
+reachable by broadcasting the WS event
+
+    team.member.presence {member_name, online, instances, machine}
+
+The web client keeps the latest report per member_name in a global store
+(presence is not session-scoped) and the team-area member list draws a
+small dot at the avatar's bottom-right corner: green when online, gray
+when offline, with the instance count and machine as its accessible name.
+Members nobody reports on render exactly as before.
+---
+ .../channels/web/frontend/package.json        |  1 +
+ .../components/teamArea/MemberListItem.tsx    | 25 ++++++++++
+ .../web/frontend/src/hooks/useWebSocket.ts    |  5 ++
+ .../web/frontend/src/i18n/locales/en.json     |  5 ++
+ .../web/frontend/src/i18n/locales/zh.json     |  5 ++
+ .../frontend/src/stores/teamPresenceStore.ts  | 49 +++++++++++++++++++
+ .../web/frontend/tests/teamPresence.test.mjs  | 32 ++++++++++++
+ 7 files changed, 122 insertions(+)
+ create mode 100644 jiuwenswarm/channels/web/frontend/src/stores/teamPresenceStore.ts
+ create mode 100644 jiuwenswarm/channels/web/frontend/tests/teamPresence.test.mjs
+
+diff --git a/jiuwenswarm/channels/web/frontend/package.json b/jiuwenswarm/channels/web/frontend/package.json
+index b3442824e..7c3a46c33 100644
+--- a/jiuwenswarm/channels/web/frontend/package.json
++++ b/jiuwenswarm/channels/web/frontend/package.json
+@@ -34,6 +34,7 @@
+     "test:jev-settings": "node --test tests/jevSettings.test.mjs tests/jevSettingsDialog.test.mjs tests/multiModelCollaborationSettings.test.mjs tests/browserSettingsFeedback.test.mjs",
+     "test:multi-model-collaboration-settings": "node --test tests/multiModelCollaborationSettings.test.mjs",
+     "test:team-organization": "esbuild tests/fixtures/teamOrganizationExports.ts --bundle --platform=node --format=esm --packages=external --outfile=node_modules/.cache/team-organization/organization.mjs --define:import.meta.env={} && node --test tests/teamOrganization.test.mjs",
++    "test:team-presence": "esbuild src/stores/teamPresenceStore.ts --bundle --packages=external --platform=node --format=esm --outfile=node_modules/.cache/team-presence/teamPresenceStore.mjs && node --test tests/teamPresence.test.mjs",
+     "test:team-task-progress": "node --test tests/teamTaskProgress.test.mjs tests/teamProgressAnimation.test.mjs tests/teamTaskPlanningPanel.test.mjs",
+     "test:organization-leader-identity": "node --test tests/organizationLeaderIdentity.test.mjs",
+     "test:jiuwenmate-mode": "esbuild src/features/jiuwenmate/modeState.ts src/features/jiuwenmate/components/JiuwenMateModeSwitch.tsx --bundle --splitting --packages=external --platform=node --format=esm --outdir=node_modules/.cache/jiuwenmate-mode --loader:.css=empty && node --test tests/jiuwenmateMode.test.mjs",
+diff --git a/jiuwenswarm/channels/web/frontend/src/components/teamArea/MemberListItem.tsx b/jiuwenswarm/channels/web/frontend/src/components/teamArea/MemberListItem.tsx
+index 5343f767c..ef2e9b6b1 100644
+--- a/jiuwenswarm/channels/web/frontend/src/components/teamArea/MemberListItem.tsx
++++ b/jiuwenswarm/channels/web/frontend/src/components/teamArea/MemberListItem.tsx
+@@ -1,6 +1,8 @@
++import { useTranslation } from 'react-i18next';
+ import { TeamMemberAvatar } from '../TeamMemberAvatar';
+ import FrameTimeIcon from '../../assets/work-mode/frame-time.svg?react';
+ import { LoadingSpinner } from '../ui/LoadingSpinner/LoadingSpinner';
++import { useTeamPresenceStore } from '../../stores/teamPresenceStore';
+ import { getMemberAvatarIdentity, getMemberAvatarKey, getMemberExpertHint, getMemberPlainName, getMemberStatusKey, type TeamMember } from './shared';
+ 
+ interface TaskProgress {
+@@ -8,6 +10,28 @@ interface TaskProgress {
+   total: number;
+ }
+ 
++/** Bottom-right dot fed by `team.member.presence`; absent until a plugin reports the member. */
++function MemberPresenceDot({ memberName }: { memberName: string }) {
++  const { t } = useTranslation();
++  const presence = useTeamPresenceStore((state) => state.byMemberName[memberName]);
++  if (!presence) return null;
++  const label = presence.online
++    ? [t('team.presence.online', { count: presence.instances }), presence.machine].filter(Boolean).join(' · ')
++    : t('team.presence.offline');
++  return (
++    <span
++      role="img"
++      aria-label={label}
++      title={label}
++      data-testid="team-area-member-item-presence"
++      data-variant={presence.online ? 'online' : 'offline'}
++      className={`absolute -bottom-px -right-px h-2.5 w-2.5 rounded-full border-2 border-[var(--color-surface-content)] ${
++        presence.online ? 'bg-[var(--color-feedback-success)]' : 'bg-[var(--color-text-disabled)]'
++      }`}
++    />
++  );
++}
++
+ export function MemberListItem({
+   member,
+   selected,
+@@ -55,6 +79,7 @@ export function MemberListItem({
+           className="h-8 w-8 rounded-full"
+           imageClassName="rounded-full"
+         />
++        <MemberPresenceDot memberName={member.member_id} />
+       </div>
+       <div className="min-w-0 flex-1">
+         <div className="flex items-center gap-2">
+diff --git a/jiuwenswarm/channels/web/frontend/src/hooks/useWebSocket.ts b/jiuwenswarm/channels/web/frontend/src/hooks/useWebSocket.ts
+index 18b6fa2bb..9f2bbde05 100644
+--- a/jiuwenswarm/channels/web/frontend/src/hooks/useWebSocket.ts
++++ b/jiuwenswarm/channels/web/frontend/src/hooks/useWebSocket.ts
+@@ -148,6 +148,7 @@ import {
+   withUploadDocumentBlock,
+ } from '../utils/documentMessage';
+ import { useSubagentStore } from '../stores/subagentStore';
++import { useTeamPresenceStore } from '../stores/teamPresenceStore';
+ import { expertTeamId, organizationOwnerStopTarget, selectedExpertTeamId, sendExpertMessage } from '../features/teamOrganization/conversation';
+ import { isTeamOrganizationUiEnabled } from '../features/teamOrganization/featureConfig';
+ import { useOrganizationEvents } from '../features/teamOrganization/useOrganizationEvents';
+@@ -6017,6 +6018,10 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
+           }
+         }
+       }),
++      // Not session-scoped: a member's backing service is online or not for every conversation.
++      webClient.on('team.member.presence', ({ payload }) => {
++        useTeamPresenceStore.getState().applyPresence(payload);
++      }),
+       webClient.on('chat.usage_summary', ({ payload }) => {
+         console.log('[usage_summary] received:', payload);
+         const sessionId = resolveEventSessionId(payload);
+diff --git a/jiuwenswarm/channels/web/frontend/src/i18n/locales/en.json b/jiuwenswarm/channels/web/frontend/src/i18n/locales/en.json
+index 29d33da42..5f12d857b 100644
+--- a/jiuwenswarm/channels/web/frontend/src/i18n/locales/en.json
++++ b/jiuwenswarm/channels/web/frontend/src/i18n/locales/en.json
+@@ -1971,6 +1971,11 @@
+     }
+   },
+   "team": {
++    "presence": {
++      "online_one": "Online, {{count}} instance",
++      "online_other": "Online, {{count}} instances",
++      "offline": "Offline"
++    },
+     "members": "Team Members",
+     "quotaUsage": "Teams {{used}}/{{limit}}",
+     "orgQuotaUsage": "Org {{used}}/{{limit}}",
+diff --git a/jiuwenswarm/channels/web/frontend/src/i18n/locales/zh.json b/jiuwenswarm/channels/web/frontend/src/i18n/locales/zh.json
+index 7ef9d6332..88adafd04 100644
+--- a/jiuwenswarm/channels/web/frontend/src/i18n/locales/zh.json
++++ b/jiuwenswarm/channels/web/frontend/src/i18n/locales/zh.json
+@@ -1971,6 +1971,11 @@
+     }
+   },
+   "team": {
++    "presence": {
++      "online_one": "在线 {{count}} 个实例",
++      "online_other": "在线 {{count}} 个实例",
++      "offline": "离线"
++    },
+     "members": "团队成员",
+     "quotaUsage": "团队 {{used}}/{{limit}}",
+     "orgQuotaUsage": "组织 {{used}}/{{limit}}",
+diff --git a/jiuwenswarm/channels/web/frontend/src/stores/teamPresenceStore.ts b/jiuwenswarm/channels/web/frontend/src/stores/teamPresenceStore.ts
+new file mode 100644
+index 000000000..f93740320
+--- /dev/null
++++ b/jiuwenswarm/channels/web/frontend/src/stores/teamPresenceStore.ts
+@@ -0,0 +1,49 @@
++import { create } from 'zustand';
++
++/**
++ * Reachability of a team member's backing service, pushed by host plugins as the
++ * `team.member.presence` WS event. Members without an entry show no indicator.
++ */
++export interface TeamMemberPresence {
++  online: boolean;
++  instances: number;
++  machine: string;
++}
++
++interface TeamPresenceState {
++  byMemberName: Record<string, TeamMemberPresence>;
++  applyPresence: (payload: unknown) => void;
++}
++
++export function normalizeTeamMemberPresence(payload: unknown): [string, TeamMemberPresence] | null {
++  if (!payload || typeof payload !== 'object') return null;
++  const value = payload as Record<string, unknown>;
++  const memberName = typeof value.member_name === 'string' ? value.member_name.trim() : '';
++  if (!memberName || typeof value.online !== 'boolean') return null;
++  const instances = typeof value.instances === 'number' && Number.isFinite(value.instances)
++    ? Math.max(0, Math.floor(value.instances))
++    : 0;
++  const machine = typeof value.machine === 'string' ? value.machine : '';
++  return [memberName, { online: value.online, instances, machine }];
++}
++
++export const useTeamPresenceStore = create<TeamPresenceState>((set) => ({
++  byMemberName: {},
++  applyPresence: (payload) => {
++    const entry = normalizeTeamMemberPresence(payload);
++    if (!entry) return;
++    const [memberName, presence] = entry;
++    set((state) => {
++      const current = state.byMemberName[memberName];
++      if (
++        current
++        && current.online === presence.online
++        && current.instances === presence.instances
++        && current.machine === presence.machine
++      ) {
++        return state;
++      }
++      return { byMemberName: { ...state.byMemberName, [memberName]: presence } };
++    });
++  },
++}));
+diff --git a/jiuwenswarm/channels/web/frontend/tests/teamPresence.test.mjs b/jiuwenswarm/channels/web/frontend/tests/teamPresence.test.mjs
+new file mode 100644
+index 000000000..88c6e17d5
+--- /dev/null
++++ b/jiuwenswarm/channels/web/frontend/tests/teamPresence.test.mjs
+@@ -0,0 +1,32 @@
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import { normalizeTeamMemberPresence, useTeamPresenceStore } from '../node_modules/.cache/team-presence/teamPresenceStore.mjs';
++
++test('presence events are keyed by member_name', () => {
++  useTeamPresenceStore.getState().applyPresence({ member_name: 'material', online: true, instances: 2, machine: 'node-a' });
++  useTeamPresenceStore.getState().applyPresence({ member_name: 'chart', online: false, instances: 0, machine: '' });
++  assert.deepEqual(useTeamPresenceStore.getState().byMemberName, {
++    material: { online: true, instances: 2, machine: 'node-a' },
++    chart: { online: false, instances: 0, machine: '' },
++  });
++
++  useTeamPresenceStore.getState().applyPresence({ member_name: 'material', online: false, instances: 0, machine: 'node-a' });
++  assert.equal(useTeamPresenceStore.getState().byMemberName.material.online, false);
++});
++
++test('an unchanged presence keeps the store state', () => {
++  const before = useTeamPresenceStore.getState().byMemberName;
++  useTeamPresenceStore.getState().applyPresence({ member_name: 'chart', online: false, instances: 0, machine: '' });
++  assert.equal(useTeamPresenceStore.getState().byMemberName, before);
++});
++
++test('malformed presence payloads are ignored', () => {
++  assert.equal(normalizeTeamMemberPresence(null), null);
++  assert.equal(normalizeTeamMemberPresence({ online: true }), null);
++  assert.equal(normalizeTeamMemberPresence({ member_name: ' ', online: true }), null);
++  assert.equal(normalizeTeamMemberPresence({ member_name: 'writer', online: 'yes' }), null);
++  assert.deepEqual(normalizeTeamMemberPresence({ member_name: 'writer', online: true, instances: -3.5 }), [
++    'writer',
++    { online: true, instances: 0, machine: '' },
++  ]);
++});
+-- 
+2.53.0
+

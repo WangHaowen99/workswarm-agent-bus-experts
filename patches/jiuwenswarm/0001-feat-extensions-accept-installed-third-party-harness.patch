@@ -1,0 +1,240 @@
+From 2a244679df986498f053dd3792fab942b69cb759 Mon Sep 17 00:00:00 2001
+From: WangHaowen99 <22338579+WangHaowen99@users.noreply.github.com>
+Date: Sat, 21 Nov 2026 08:27:10 +0800
+Subject: [PATCH 1/4] feat(extensions): accept installed third-party harness
+ providers in expert templates
+
+The External Harness allow-list for agent_template runtimes was fixed to
+claudecode / codex. It now also accepts every installed third-party harness
+provider: an uploaded custom agent (its site-packages is activated first) or
+a package registered under the openjiuwen.harness_providers entry point
+group. The same check guards install, the create/edit form and session
+binding; the error still lists the accepted names.
+
+disabled_agent_group_runtimes reports a member whose provider is not
+installed as disabled instead of failing the whole group card.
+
+AgentGroup members whose template names such a provider are assembled as
+external members of the CLI kind of the same name (the mapping lives in
+openjiuwen: agent_teams/external/manifest.py, which needs the matching
+agent-core change "run expert templates on installed third-party harness
+providers"; test_third_party_expert_runs_as_external_member exercises it).
+Claude Code and Codex behaviour is unchanged.
+---
+ .../runtime/extension_package_manager.py      | 52 ++++++++++++-------
+ .../agents/swarm/test_agent_group_assembly.py | 46 ++++++++++++++++
+ .../test_extension_package_manager.py         | 52 +++++++++++++++++++
+ 3 files changed, 132 insertions(+), 18 deletions(-)
+
+diff --git a/jiuwenswarm/server/runtime/extension_package_manager.py b/jiuwenswarm/server/runtime/extension_package_manager.py
+index cb45287f0..7880430cf 100644
+--- a/jiuwenswarm/server/runtime/extension_package_manager.py
++++ b/jiuwenswarm/server/runtime/extension_package_manager.py
+@@ -244,6 +244,29 @@ def read_package_manifest(pkg_dir: Path) -> dict | None:
+     return data if isinstance(data, dict) else None
+ 
+ 
++def _external_harness_providers() -> frozenset[str]:
++    """Providers this host runs an External Harness on.
++
++    Claude Code and Codex, plus every installed third-party harness provider:
++    an uploaded custom agent or a package registered under the
++    ``openjiuwen.harness_providers`` entry point group.
++    """
++    from openjiuwen.agent_teams.external.cli_agent.backends import third_party_providers
++    from jiuwenswarm.common.custom_agent_runtime import activate_custom_agent_paths
++
++    activate_custom_agent_paths()
++    return _EXTERNAL_HARNESS_PROVIDERS | frozenset(third_party_providers())
++
++
++def _require_external_harness_provider(provider_name: Any) -> None:
++    providers = _external_harness_providers()
++    if provider_name not in providers:
++        allowed = ", ".join(sorted(providers))
++        raise ValueError(
++            f"runtime.provider_name must be one of: {allowed}; got {provider_name!r}"
++        )
++
++
+ def agent_template_runtime(
+     manifest: AgentTemplateSpec | AgentTemplateCard | dict[str, Any],
+ ) -> RuntimeSpec | None:
+@@ -267,25 +290,15 @@ def agent_template_runtime(
+         )
+     elif isinstance(manifest, dict):
+         raw_runtime = manifest.get("runtime")
+-        if (
+-            isinstance(raw_runtime, dict)
+-            and raw_runtime.get("provider_name") not in _EXTERNAL_HARNESS_PROVIDERS
+-        ):
+-            allowed = ", ".join(sorted(_EXTERNAL_HARNESS_PROVIDERS))
+-            raise ValueError(
+-                f"runtime.provider_name must be one of: {allowed}; got {raw_runtime.get('provider_name')!r}"
+-            )
++        if isinstance(raw_runtime, dict):
++            _require_external_harness_provider(raw_runtime.get("provider_name"))
+         runtime = None if raw_runtime is None else RuntimeSpec.model_validate(raw_runtime)
+     else:
+         raise TypeError("agent template manifest must be AgentTemplateSpec or dict")
+ 
+     if runtime is None:
+         return None
+-    if runtime.provider_name not in _EXTERNAL_HARNESS_PROVIDERS:
+-        allowed = ", ".join(sorted(_EXTERNAL_HARNESS_PROVIDERS))
+-        raise ValueError(
+-            f"runtime.provider_name must be one of: {allowed}; got {runtime.provider_name!r}"
+-        )
++    _require_external_harness_provider(runtime.provider_name)
+     return runtime
+ 
+ 
+@@ -1893,11 +1906,7 @@ def _require_form_runtime(params: dict) -> dict[str, Any] | None:
+     if not isinstance(runtime, dict):
+         raise ValueError("missing or invalid runtime")
+     provider_name = runtime.get("provider_name")
+-    if provider_name not in _EXTERNAL_HARNESS_PROVIDERS:
+-        allowed = ", ".join(sorted(_EXTERNAL_HARNESS_PROVIDERS))
+-        raise ValueError(
+-            f"runtime.provider_name must be one of: {allowed}; got {provider_name!r}"
+-        )
++    _require_external_harness_provider(provider_name)
+     config = runtime.get("config", {})
+     if config is None:
+         config = {}
+@@ -2812,8 +2821,15 @@ def disabled_agent_group_runtimes(package: Any) -> list[str]:
+     from jiuwenswarm.common.config_panel.external_cli_read import flatten_external_cli_agents_for_config_panel
+ 
+     switches = flatten_external_cli_agents_for_config_panel(get_config())
++    providers = _external_harness_providers()
+     disabled: list[str] = []
+     for template in package.templates.values():
++        runtime = template.runtime
++        if runtime is not None and runtime.provider_name not in providers:
++            # A third-party provider that is not installed here cannot run.
++            if runtime.provider_name not in disabled:
++                disabled.append(runtime.provider_name)
++            continue
+         external = external_cli_agent_spec_from_template(template)
+         if external is None:
+             continue
+diff --git a/tests/agents/swarm/test_agent_group_assembly.py b/tests/agents/swarm/test_agent_group_assembly.py
+index 338659838..a05322959 100644
+--- a/tests/agents/swarm/test_agent_group_assembly.py
++++ b/tests/agents/swarm/test_agent_group_assembly.py
+@@ -121,3 +121,49 @@ def test_external_expert_inherits_team_launch_path(tmp_path, monkeypatch, cli_ag
+     assert declared.system_prompt_mode != "replace"
+     restored = TeamAgentSpec.model_validate_json(spec.model_dump_json(exclude={"build_context"}))
+     assert _external_cli_config_for_member(restored, "reviewer", cli_agent).cli_path == selected.cli_path
++
++
++class _BusProvider:
++    """Installed third-party harness provider stand-in."""
++
++    @property
++    def card(self):
++        from openjiuwen.harness_protocol import HarnessCard
++
++        return HarnessCard(name="agentbus", implementation_version="0.1.0")
++
++    @staticmethod
++    def create(config):
++        return config
++
++
++@pytest.mark.parametrize("declared_env", [None, {"BUS_URL": "http://bus", "EXPERT_AGENT_ID": "host-value"}])
++def test_third_party_expert_runs_as_external_member(tmp_path, declared_env):
++    from openjiuwen.agent_teams.schema.team import ExternalCliAgentSpec, ExternalCliMemberSpec
++    from openjiuwen.agent_teams.spawn.external_cli_spawn import _external_cli_config_for_member
++    from openjiuwen.harness_providers import register_harness_provider, unregister_harness_provider
++
++    group = _multilingual_group(tmp_path)
++    manifest_path = group / "agents" / "reviewer" / "manifest.json"
++    manifest = json.loads(manifest_path.read_text())
++    manifest["runtime"] = {"provider_name": "agentbus", "config": {"env": {"EXPERT_AGENT_ID": "material"}}}
++    manifest_path.write_text(json.dumps(manifest))
++    declared = [] if declared_env is None else [ExternalCliAgentSpec(cli_agent="agentbus", env=declared_env)]
++    spec = TeamAgentSpec(
++        agents={"leader": _base("en"), "teammate": _base("en")},
++        team_name="t",
++        external_cli_agents=declared,
++    )
++    register_harness_provider("agentbus", _BusProvider)
++    try:
++        assembly._apply_agent_group(spec, "mlgroup", load_agent_group_package_bundle(group))
++    finally:
++        unregister_harness_provider("agentbus")
++
++    members = {member.member_name: member for member in spec.predefined_members}
++    assert isinstance(members["reviewer"], ExternalCliMemberSpec)
++    assert not isinstance(members["writer"], ExternalCliMemberSpec)
++    selected = _external_cli_config_for_member(spec, "reviewer", "agentbus")
++    assert selected.cli_agent == "agentbus"
++    expected_env = {"EXPERT_AGENT_ID": "material"} if declared_env is None else declared_env
++    assert selected.env == expected_env
+diff --git a/tests/unit_tests/server/extensions/test_extension_package_manager.py b/tests/unit_tests/server/extensions/test_extension_package_manager.py
+index c7c240d8f..5ca4c2aec 100644
+--- a/tests/unit_tests/server/extensions/test_extension_package_manager.py
++++ b/tests/unit_tests/server/extensions/test_extension_package_manager.py
+@@ -1227,6 +1227,58 @@ class TestCreateInstallUninstall:
+ 
+         assert catalog.read_agent_template_marketplace_entries() == []
+ 
++    def test_install_external_runtime_accepts_installed_third_party_provider(
++        self, extension_workspace: Path, monkeypatch: pytest.MonkeyPatch
++    ) -> None:
++        monkeypatch.setattr(
++            "openjiuwen.agent_teams.external.cli_agent.backends.third_party_providers",
++            lambda: ("agentbus",),
++        )
++        seed_package(
++            extension_workspace,
++            AGENT_TEMPLATES,
++            "bus-expert",
++            extra_manifest={
++                "name": "bus-expert",
++                "description": "External expert on a third-party provider.",
++                "runtime": {"provider_name": "agentbus", "config": {"env": {"EXPERT_AGENT_ID": "material"}}},
++            },
++        )
++
++        catalog.install_agent_template({"id": "bus-expert"})
++
++        runtime = catalog.agent_template_runtime({"runtime": {"provider_name": "agentbus"}})
++        assert runtime is not None and runtime.provider_name == "agentbus"
++        assert next(
++            entry
++            for entry in catalog.read_agent_template_marketplace_entries()
++            if entry["id"] == "bus-expert"
++        )["installed"] is True
++
++    def test_install_external_runtime_lists_installed_third_party_providers(
++        self, extension_workspace: Path, monkeypatch: pytest.MonkeyPatch
++    ) -> None:
++        monkeypatch.setattr(
++            "openjiuwen.agent_teams.external.cli_agent.backends.third_party_providers",
++            lambda: ("agentbus",),
++        )
++        seed_package(
++            extension_workspace,
++            AGENT_TEMPLATES,
++            "missing-provider",
++            extra_manifest={
++                "name": "missing-provider",
++                "description": "External expert on a provider that is not installed.",
++                "runtime": {"provider_name": "other-bus"},
++            },
++        )
++
++        with pytest.raises(
++            ValueError,
++            match=r"runtime.provider_name must be one of: agentbus, claudecode, codex; got 'other-bus'",
++        ):
++            catalog.install_agent_template({"id": "missing-provider"})
++
+     @pytest.mark.parametrize("unsupported_field", ["tools", "rails", "subagents"])
+     def test_install_external_runtime_rejects_native_agent_capabilities(
+         self, extension_workspace: Path, unsupported_field: str
+-- 
+2.53.0
+

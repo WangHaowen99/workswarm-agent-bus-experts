@@ -1,0 +1,372 @@
+From 0f62997f6bba72ad41fce1faaf850d6cb7a61a49 Mon Sep 17 00:00:00 2001
+From: WangHaowen99 <22338579+WangHaowen99@users.noreply.github.com>
+Date: Sat, 21 Nov 2026 08:55:49 +0800
+Subject: [PATCH 3/4] feat(web): fly member avatars in from MCP App anchors
+
+An MCP App can tell the host where it draws the members it is about to
+add, with the app-to-host notification
+
+    ui/notifications/member-anchors
+    {members: [{member_name, rect: {x, y, w, h}}]}
+
+where rect is in the app iframe's own coordinates. McpAppView receives it
+through the bridge's fallback notification handler and keeps one anchor per
+member name for 60 s (scoped to the card's session, capped at 64 entries).
+
+When team.member registered/spawned arrives for an anchored name, a copy of
+the member's avatar flies from the anchor (kept inside its card) to the
+member's row in the team member list: transform-only Web Animation, 600 ms
+ease-in-out along a slight upward arc, staggered 150 ms between members;
+the row's own avatar shows once the copy lands. Each anchor flies once.
+Nothing happens when the card is gone, the list is not on screen or the
+user prefers reduced motion.
+---
+ .../channels/web/frontend/package.json        |   1 +
+ .../src/components/ChatPanel/McpAppView.tsx   |   5 +
+ .../src/features/mcpApps/memberAnchors.ts     | 191 ++++++++++++++++++
+ .../web/frontend/src/hooks/useWebSocket.ts    |   4 +
+ .../web/frontend/tests/memberAnchors.test.mjs |  77 +++++++
+ 5 files changed, 278 insertions(+)
+ create mode 100644 jiuwenswarm/channels/web/frontend/src/features/mcpApps/memberAnchors.ts
+ create mode 100644 jiuwenswarm/channels/web/frontend/tests/memberAnchors.test.mjs
+
+diff --git a/jiuwenswarm/channels/web/frontend/package.json b/jiuwenswarm/channels/web/frontend/package.json
+index 7c3a46c33..772965b47 100644
+--- a/jiuwenswarm/channels/web/frontend/package.json
++++ b/jiuwenswarm/channels/web/frontend/package.json
+@@ -34,6 +34,7 @@
+     "test:jev-settings": "node --test tests/jevSettings.test.mjs tests/jevSettingsDialog.test.mjs tests/multiModelCollaborationSettings.test.mjs tests/browserSettingsFeedback.test.mjs",
+     "test:multi-model-collaboration-settings": "node --test tests/multiModelCollaborationSettings.test.mjs",
+     "test:team-organization": "esbuild tests/fixtures/teamOrganizationExports.ts --bundle --platform=node --format=esm --packages=external --outfile=node_modules/.cache/team-organization/organization.mjs --define:import.meta.env={} && node --test tests/teamOrganization.test.mjs",
++    "test:member-anchors": "esbuild src/features/mcpApps/memberAnchors.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/member-anchors/memberAnchors.mjs && node --test tests/memberAnchors.test.mjs",
+     "test:team-presence": "esbuild src/stores/teamPresenceStore.ts --bundle --packages=external --platform=node --format=esm --outfile=node_modules/.cache/team-presence/teamPresenceStore.mjs && node --test tests/teamPresence.test.mjs",
+     "test:team-task-progress": "node --test tests/teamTaskProgress.test.mjs tests/teamProgressAnimation.test.mjs tests/teamTaskPlanningPanel.test.mjs",
+     "test:organization-leader-identity": "node --test tests/organizationLeaderIdentity.test.mjs",
+diff --git a/jiuwenswarm/channels/web/frontend/src/components/ChatPanel/McpAppView.tsx b/jiuwenswarm/channels/web/frontend/src/components/ChatPanel/McpAppView.tsx
+index fc87bae5d..9d0d472bd 100644
+--- a/jiuwenswarm/channels/web/frontend/src/components/ChatPanel/McpAppView.tsx
++++ b/jiuwenswarm/channels/web/frontend/src/components/ChatPanel/McpAppView.tsx
+@@ -39,6 +39,7 @@ import {
+   updateMcpAppContext,
+   type McpAppInstanceIdentity,
+ } from '../../features/mcpApps/mcpAppContext';
++import { MEMBER_ANCHORS_METHOD, registerMemberAnchors } from '../../features/mcpApps/memberAnchors';
+ import './McpAppView.css';
+ 
+ const HOST_INFO = { name: 'WorkSwarm', version: '0.2.5' };
+@@ -207,6 +208,10 @@ export function McpAppView({
+         return { isError: true };
+       }
+     };
++    // Host extension: where the card draws members it is about to add (avatar fly-in).
++    bridge.fallbackNotificationHandler = async ({ method, params }) => {
++      if (method === MEMBER_ANCHORS_METHOD) registerMemberAnchors(iframe, identity?.sessionId ?? null, params);
++    };
+     bridge.onopenlink = async ({ url }) => {
+       const opened = await openAppLink(url);
+       return opened ? {} : { isError: true };
+diff --git a/jiuwenswarm/channels/web/frontend/src/features/mcpApps/memberAnchors.ts b/jiuwenswarm/channels/web/frontend/src/features/mcpApps/memberAnchors.ts
+new file mode 100644
+index 000000000..d60c73cfe
+--- /dev/null
++++ b/jiuwenswarm/channels/web/frontend/src/features/mcpApps/memberAnchors.ts
+@@ -0,0 +1,191 @@
++/**
++ * Avatar fly-in from an MCP App card to the team member list.
++ *
++ * An app may tell the host where it draws the members it is about to add:
++ * `ui/notifications/member-anchors` `{members: [{member_name, rect: {x, y, w, h}}]}`,
++ * rect in the app iframe's own coordinates. When `team.member` spawned/registered
++ * arrives for one of those names soon after, a copy of the member's avatar flies
++ * from the anchor to its row in the member list. Purely cosmetic: a missing card,
++ * hidden list or reduced-motion preference skips it silently.
++ */
++
++export const MEMBER_ANCHORS_METHOD = 'ui/notifications/member-anchors';
++
++const ANCHOR_TTL_MS = 60_000;
++const MAX_ANCHORS = 64;
++const MAX_ANCHOR_SIZE = 256;
++const FLIGHT_MS = 600;
++const FLIGHT_STAGGER_MS = 150;
++const FLIGHT_STEPS = 24;
++
++export interface Box {
++  x: number;
++  y: number;
++  w: number;
++  h: number;
++}
++
++export interface MemberAnchor {
++  memberName: string;
++  rect: Box;
++}
++
++interface AnchorFrame {
++  readonly isConnected: boolean;
++  getBoundingClientRect(): { left: number; top: number; width: number; height: number };
++}
++
++interface StoredAnchor {
++  frame: AnchorFrame;
++  rect: Box;
++  sessionId: string | null;
++  expiresAt: number;
++}
++
++const anchors = new Map<string, StoredAnchor>();
++let lastFlightStart = 0;
++
++function finite(value: unknown): value is number {
++  return typeof value === 'number' && Number.isFinite(value);
++}
++
++export function normalizeMemberAnchors(params: unknown): MemberAnchor[] {
++  const members = params && typeof params === 'object' ? (params as { members?: unknown }).members : undefined;
++  if (!Array.isArray(members)) return [];
++  const result: MemberAnchor[] = [];
++  for (const item of members.slice(0, MAX_ANCHORS)) {
++    if (!item || typeof item !== 'object') continue;
++    const { member_name: memberName, rect } = item as { member_name?: unknown; rect?: unknown };
++    if (typeof memberName !== 'string' || !memberName.trim() || !rect || typeof rect !== 'object') continue;
++    const { x, y, w, h } = rect as Record<string, unknown>;
++    if (!finite(x) || !finite(y) || !finite(w) || !finite(h) || w <= 0 || h <= 0) continue;
++    result.push({
++      memberName: memberName.trim(),
++      rect: { x, y, w: Math.min(w, MAX_ANCHOR_SIZE), h: Math.min(h, MAX_ANCHOR_SIZE) },
++    });
++  }
++  return result;
++}
++
++/** Remember where `frame` draws each member; a later report for the same name replaces it. */
++export function registerMemberAnchors(
++  frame: AnchorFrame,
++  sessionId: string | null,
++  params: unknown,
++  now = Date.now(),
++): number {
++  for (const [name, anchor] of anchors) {
++    if (anchor.expiresAt <= now) anchors.delete(name);
++  }
++  const members = normalizeMemberAnchors(params);
++  for (const { memberName, rect } of members) {
++    anchors.delete(memberName);
++    anchors.set(memberName, { frame, rect, sessionId, expiresAt: now + ANCHOR_TTL_MS });
++  }
++  while (anchors.size > MAX_ANCHORS) anchors.delete(anchors.keys().next().value!);
++  return members.length;
++}
++
++/** Take the live anchor for `memberName`; each anchor launches at most one flight. */
++export function takeMemberAnchor(memberName: string, sessionId: string | null, now = Date.now()): StoredAnchor | null {
++  const anchor = anchors.get(memberName);
++  if (!anchor) return null;
++  if (anchor.sessionId && sessionId && anchor.sessionId !== sessionId) return null;
++  anchors.delete(memberName);
++  return anchor.expiresAt > now && anchor.frame.isConnected ? anchor : null;
++}
++
++/** Anchor position in viewport coordinates, kept inside the card it came from. */
++export function anchorViewportBox(anchor: Pick<StoredAnchor, 'frame' | 'rect'>): Box | null {
++  const frame = anchor.frame.getBoundingClientRect();
++  if (frame.width <= 0 || frame.height <= 0) return null;
++  const { rect } = anchor;
++  return {
++    x: frame.left + Math.min(Math.max(rect.x, 0), frame.width),
++    y: frame.top + Math.min(Math.max(rect.y, 0), frame.height),
++    w: rect.w,
++    h: rect.h,
++  };
++}
++
++const easeInOutCubic = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2);
++const round = (value: number) => Math.round(value * 1000) / 1000;
++
++/**
++ * Transform-only keyframes for an element laid out at `to` (fixed, origin 0 0):
++ * eased travel along a slight upward arc, scaling from the anchor's size.
++ */
++export function flyInKeyframes(from: Box, to: Box, steps = FLIGHT_STEPS): Keyframe[] {
++  const arc = Math.min(70, Math.hypot(to.x - from.x, to.y - from.y) * 0.25);
++  const startScale = from.w / to.w;
++  const frames: Keyframe[] = [];
++  for (let i = 0; i <= steps; i += 1) {
++    const q = easeInOutCubic(i / steps);
++    const lift = Math.sin(Math.PI * q);
++    const x = from.x + (to.x - from.x) * q;
++    const y = from.y + (to.y - from.y) * q - arc * lift;
++    const scale = (startScale + (1 - startScale) * q) * (1 + 0.12 * lift);
++    frames.push({ offset: i / steps, transform: `translate(${round(x)}px, ${round(y)}px) scale(${round(scale)})` });
++  }
++  return frames;
++}
++
++function visibleMemberAvatar(memberName: string): HTMLElement | null {
++  const rows = document.querySelectorAll<HTMLElement>('[data-testid="team-area-member-item"]');
++  for (const row of rows) {
++    if (row.dataset.variant !== memberName) continue;
++    const avatar = row.querySelector<HTMLElement>('[data-testid="team-area-member-item-avatar"]');
++    if (!avatar) continue;
++    const box = avatar.getBoundingClientRect();
++    const inViewport = box.bottom > 0 && box.right > 0 && box.top < window.innerHeight && box.left < window.innerWidth;
++    const shown = typeof avatar.checkVisibility === 'function' ? avatar.checkVisibility({ opacityProperty: true }) : true;
++    if (box.width > 0 && inViewport && shown) return avatar;
++  }
++  return null;
++}
++
++function launch(anchor: StoredAnchor, memberName: string): void {
++  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
++  const target = visibleMemberAvatar(memberName);
++  const from = anchorViewportBox(anchor);
++  if (!target || !from) return;
++  const box = target.getBoundingClientRect();
++  const to = { x: box.left, y: box.top, w: box.width, h: box.height };
++  const ghost = target.cloneNode(true) as HTMLElement;
++  ghost.setAttribute('data-testid', 'team-member-fly-in');
++  ghost.setAttribute('aria-hidden', 'true');
++  Object.assign(ghost.style, {
++    position: 'fixed',
++    left: '0',
++    top: '0',
++    width: `${to.w}px`,
++    height: `${to.h}px`,
++    margin: '0',
++    zIndex: '1000',
++    pointerEvents: 'none',
++    transformOrigin: '0 0',
++    willChange: 'transform',
++  });
++  const frames = flyInKeyframes(from, to);
++  ghost.style.transform = String(frames[0].transform);
++  const now = performance.now();
++  const delay = Math.max(0, lastFlightStart + FLIGHT_STAGGER_MS - now);
++  lastFlightStart = now + delay;
++  document.body.appendChild(ghost);
++  target.style.opacity = '0';
++  const flight = ghost.animate(frames, { duration: FLIGHT_MS, delay, easing: 'linear', fill: 'both' });
++  const land = () => {
++    ghost.remove();
++    target.style.opacity = '';
++  };
++  flight.onfinish = land;
++  flight.oncancel = land;
++}
++
++/** Fly `memberName`'s avatar in from its card anchor, if one is pending. */
++export function flyMemberInFromAnchor(memberName: string, sessionId: string | null): void {
++  const anchor = takeMemberAnchor(memberName, sessionId);
++  if (!anchor) return;
++  // The row mounts on the render that follows the member event.
++  requestAnimationFrame(() => requestAnimationFrame(() => launch(anchor, memberName)));
++}
+diff --git a/jiuwenswarm/channels/web/frontend/src/hooks/useWebSocket.ts b/jiuwenswarm/channels/web/frontend/src/hooks/useWebSocket.ts
+index 9f2bbde05..b47b92085 100644
+--- a/jiuwenswarm/channels/web/frontend/src/hooks/useWebSocket.ts
++++ b/jiuwenswarm/channels/web/frontend/src/hooks/useWebSocket.ts
+@@ -149,6 +149,7 @@ import {
+ } from '../utils/documentMessage';
+ import { useSubagentStore } from '../stores/subagentStore';
+ import { useTeamPresenceStore } from '../stores/teamPresenceStore';
++import { flyMemberInFromAnchor } from '../features/mcpApps/memberAnchors';
+ import { expertTeamId, organizationOwnerStopTarget, selectedExpertTeamId, sendExpertMessage } from '../features/teamOrganization/conversation';
+ import { isTeamOrganizationUiEnabled } from '../features/teamOrganization/featureConfig';
+ import { useOrganizationEvents } from '../features/teamOrganization/useOrganizationEvents';
+@@ -6015,6 +6016,9 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
+               agent_template: e.agent_template,
+               display_name: e.display_name,
+             });
++            if (e.member_id && e.type !== 'team.member.restarted') {
++              flyMemberInFromAnchor(e.member_id, sessionId);
++            }
+           }
+         }
+       }),
+diff --git a/jiuwenswarm/channels/web/frontend/tests/memberAnchors.test.mjs b/jiuwenswarm/channels/web/frontend/tests/memberAnchors.test.mjs
+new file mode 100644
+index 000000000..b660415aa
+--- /dev/null
++++ b/jiuwenswarm/channels/web/frontend/tests/memberAnchors.test.mjs
+@@ -0,0 +1,77 @@
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import {
++  anchorViewportBox,
++  flyInKeyframes,
++  normalizeMemberAnchors,
++  registerMemberAnchors,
++  takeMemberAnchor,
++} from '../node_modules/.cache/member-anchors/memberAnchors.mjs';
++
++const frame = (left = 100, top = 200, width = 400, height = 300, isConnected = true) => ({
++  isConnected,
++  getBoundingClientRect: () => ({ left, top, width, height }),
++});
++
++test('member anchors keep only well-formed entries', () => {
++  assert.deepEqual(normalizeMemberAnchors(null), []);
++  assert.deepEqual(normalizeMemberAnchors({ members: 'x' }), []);
++  assert.deepEqual(
++    normalizeMemberAnchors({
++      members: [
++        { member_name: 'material', rect: { x: 10, y: 20, w: 32, h: 32 } },
++        { member_name: ' ', rect: { x: 0, y: 0, w: 32, h: 32 } },
++        { member_name: 'chart', rect: { x: 0, y: 0, w: 0, h: 32 } },
++        { member_name: 'writer', rect: { x: Number.NaN, y: 0, w: 32, h: 32 } },
++        { member_name: 'editor', rect: { x: 1, y: 2, w: 9999, h: 40 } },
++      ],
++    }),
++    [
++      { memberName: 'material', rect: { x: 10, y: 20, w: 32, h: 32 } },
++      { memberName: 'editor', rect: { x: 1, y: 2, w: 256, h: 40 } },
++    ],
++  );
++});
++
++test('an anchor launches once, within its session and time to live', () => {
++  const card = frame();
++  const params = { members: [{ member_name: 'risk-analyst', rect: { x: 10, y: 20, w: 32, h: 32 } }] };
++  assert.equal(registerMemberAnchors(card, 's1', params, 1_000), 1);
++  assert.equal(takeMemberAnchor('risk-analyst', 's2', 2_000), null, 'other sessions do not consume it');
++  const anchor = takeMemberAnchor('risk-analyst', 's1', 2_000);
++  assert.equal(anchor.frame, card);
++  assert.equal(takeMemberAnchor('risk-analyst', 's1', 2_000), null);
++
++  registerMemberAnchors(card, 's1', params, 1_000);
++  assert.equal(takeMemberAnchor('risk-analyst', 's1', 61_000), null, 'expired after 60 s');
++
++  registerMemberAnchors(frame(0, 0, 10, 10, false), 's1', params, 1_000);
++  assert.equal(takeMemberAnchor('risk-analyst', 's1', 2_000), null, 'the card left the page');
++});
++
++test('anchor positions are made absolute and kept inside their card', () => {
++  assert.deepEqual(anchorViewportBox({ frame: frame(), rect: { x: 10, y: 20, w: 32, h: 32 } }), {
++    x: 110,
++    y: 220,
++    w: 32,
++    h: 32,
++  });
++  assert.deepEqual(anchorViewportBox({ frame: frame(), rect: { x: -50, y: 900, w: 32, h: 32 } }), {
++    x: 100,
++    y: 500,
++    w: 32,
++    h: 32,
++  });
++  assert.equal(anchorViewportBox({ frame: frame(0, 0, 0, 0), rect: { x: 0, y: 0, w: 32, h: 32 } }), null);
++});
++
++test('the flight is transform-only, arcs upward and lands on the target', () => {
++  const frames = flyInKeyframes({ x: 100, y: 400, w: 48, h: 48 }, { x: 600, y: 100, w: 32, h: 32 }, 4);
++  assert.equal(frames.length, 5);
++  assert.deepEqual(frames.map((item) => item.offset), [0, 0.25, 0.5, 0.75, 1]);
++  for (const item of frames) assert.deepEqual(Object.keys(item).sort(), ['offset', 'transform']);
++  assert.equal(frames[0].transform, 'translate(100px, 400px) scale(1.5)');
++  assert.equal(frames[4].transform, 'translate(600px, 100px) scale(1)');
++  const middleY = Number(/translate\([^,]+, ([-\d.]+)px\)/.exec(frames[2].transform)[1]);
++  assert.ok(middleY < 250, `mid-flight y ${middleY} should sit above the straight line`);
++});
+-- 
+2.53.0
+

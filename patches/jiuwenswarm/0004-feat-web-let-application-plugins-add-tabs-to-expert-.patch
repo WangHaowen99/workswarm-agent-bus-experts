@@ -1,0 +1,354 @@
+From 32fdefa2fe424297b78f0427e3c4c35997640fa4 Mon Sep 17 00:00:00 2001
+From: WangHaowen99 <22338579+WangHaowen99@users.noreply.github.com>
+Date: Sat, 21 Nov 2026 08:57:55 +0800
+Subject: [PATCH 4/4] feat(web): let application plugins add tabs to expert
+ management
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Application plugins could only contribute pages to the nav rail. A
+contribution from GET /api/application-plugins whose nav_key starts with
+"agent-management:" is now a tab of the expert management page (专家管理)
+instead:
+
+    {"id": "online-experts", "nav_key": "agent-management:online-experts",
+     "title": "在线专家", "render_mode": "iframe", "entrypoint": "index.html"}
+
+- AgentManagementPanel takes generic extraTabs ({id, label, content}) and
+  shows them after the built-in tabs; content sits inside the page gutter
+  and the host search, filters and create menu are hidden while such a
+  tab is active.
+- App maps agent-management: contributions to extra tabs (label from
+  title_i18n_key or title) rendered by ApplicationPluginOutlet, so the
+  iframe entrypoint or a bundled component both work.
+- Such contributions are left out of the nav rail and app routes; disabled
+  or render_mode "none" contributions are not shown, and the enterprise
+  edition shows none, as it shows no plugin pages.
+
+The convention lives entirely in the web client: Gateway already passes
+nav_key through unchanged, so plugins declare it in extension.yaml
+(frontend[].nav_key) or FrontendContribution.nav_key.
+---
+ .../channels/web/frontend/package.json        |  1 +
+ jiuwenswarm/channels/web/frontend/src/App.tsx | 16 +++++--
+ .../src/applicationPlugins/manifest.ts        | 20 ++++++++
+ .../AgentManagementPanel/agentManagement.css  | 10 +++-
+ .../components/AgentManagementPanel/index.tsx | 47 +++++++++++++++++--
+ .../tests/applicationPluginTabs.test.mjs      | 39 +++++++++++++++
+ 6 files changed, 125 insertions(+), 8 deletions(-)
+ create mode 100644 jiuwenswarm/channels/web/frontend/tests/applicationPluginTabs.test.mjs
+
+diff --git a/jiuwenswarm/channels/web/frontend/package.json b/jiuwenswarm/channels/web/frontend/package.json
+index 772965b47..9cec1ddc8 100644
+--- a/jiuwenswarm/channels/web/frontend/package.json
++++ b/jiuwenswarm/channels/web/frontend/package.json
+@@ -35,6 +35,7 @@
+     "test:multi-model-collaboration-settings": "node --test tests/multiModelCollaborationSettings.test.mjs",
+     "test:team-organization": "esbuild tests/fixtures/teamOrganizationExports.ts --bundle --platform=node --format=esm --packages=external --outfile=node_modules/.cache/team-organization/organization.mjs --define:import.meta.env={} && node --test tests/teamOrganization.test.mjs",
+     "test:member-anchors": "esbuild src/features/mcpApps/memberAnchors.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/member-anchors/memberAnchors.mjs && node --test tests/memberAnchors.test.mjs",
++    "test:application-plugin-tabs": "esbuild src/applicationPlugins/manifest.ts --bundle --platform=node --format=esm --define:import.meta.env={} --outfile=node_modules/.cache/application-plugin-tabs/manifest.mjs && node --test tests/applicationPluginTabs.test.mjs",
+     "test:team-presence": "esbuild src/stores/teamPresenceStore.ts --bundle --packages=external --platform=node --format=esm --outfile=node_modules/.cache/team-presence/teamPresenceStore.mjs && node --test tests/teamPresence.test.mjs",
+     "test:team-task-progress": "node --test tests/teamTaskProgress.test.mjs tests/teamProgressAnimation.test.mjs tests/teamTaskPlanningPanel.test.mjs",
+     "test:organization-leader-identity": "node --test tests/organizationLeaderIdentity.test.mjs",
+diff --git a/jiuwenswarm/channels/web/frontend/src/App.tsx b/jiuwenswarm/channels/web/frontend/src/App.tsx
+index 03eaa9938..e92b26d33 100644
+--- a/jiuwenswarm/channels/web/frontend/src/App.tsx
++++ b/jiuwenswarm/channels/web/frontend/src/App.tsx
+@@ -33,7 +33,7 @@ import { JiuwenMateApp } from './features/jiuwenmate/JiuwenMateApp';
+ import { reenterJiuwenMate } from './features/jiuwenmate/publicNav';
+ import type { JiuwenMateExistingPage } from './features/jiuwenmate/types';
+ import { SkillPanel } from './components/SkillPanel';
+-import { AgentManagementPanel } from './components/AgentManagementPanel';
++import { AgentManagementPanel, type AgentManagementExtraTab } from './components/AgentManagementPanel';
+ import { TeamPanel } from './components/TeamPanel';
+ import { RsiPage } from './features/rsi/RsiPage';
+ import { RsiRailPeek } from './features/rsi/components/RsiRailPeek';
+@@ -223,7 +223,7 @@ import { executeDesktopSave } from './utils/desktopSave';
+ import { restoreSessionEquipment } from './utils/enabledExtensions';
+ import { generateUuidV4 } from './utils/uuid';
+ import { ApplicationPluginOutlet } from './applicationPlugins/ApplicationPluginOutlet';
+-import { enabledApplicationPlugins } from './applicationPlugins/manifest';
++import { agentManagementTabPlugins, navRailApplicationPlugins } from './applicationPlugins/manifest';
+ import { useApplicationPlugins } from './applicationPlugins/useApplicationPlugins';
+ import type { ApplicationPluginNavKey } from './applicationPlugins/types';
+ import {
+@@ -1522,7 +1522,15 @@ function AppContent({
+     return watchCronRunUpdates(() => useCronStore.getState().clearUnconfirmedRuns());
+   }, [isConnected]);
+   const applicationPlugins = applicationPluginState.plugins;
+-  const visibleApplicationPlugins = enabledApplicationPlugins(applicationPlugins);
++  const visibleApplicationPlugins = navRailApplicationPlugins(applicationPlugins);
++  const agentManagementExtraTabs = useMemo<AgentManagementExtraTab[]>(
++    () => (isEnterprise() ? [] : agentManagementTabPlugins(applicationPlugins)).map((plugin) => ({
++      id: plugin.id,
++      label: plugin.title_i18n_key ? t(plugin.title_i18n_key, { defaultValue: plugin.title }) : plugin.title,
++      content: <ApplicationPluginOutlet contribution={plugin} />,
++    })),
++    [applicationPlugins, t],
++  );
+   const settingsRequest = useMemo(() => resolveSettingsRequest(request), [request, resolveSettingsRequest]);
+ 
+   useEffect(() => {
+@@ -5007,6 +5015,7 @@ const showWorkspaceDivider = effectiveTeamAreaExpanded && !showConversationNotFo
+         <div className="app-section min-h-0">
+           <AgentManagementPanel
+             isActive
++            extraTabs={agentManagementExtraTabs}
+             onUseAgent={(packageName) => openInstalledExpertRef.current(packageName)}
+             onUsePrompt={handleUseAgentPrompt}
+             onUseAgentGroup={(groupId) => {
+@@ -5499,6 +5508,7 @@ const showWorkspaceDivider = effectiveTeamAreaExpanded && !showConversationNotFo
+           <div className={`app-section min-h-0 ${activeNav === 'agents' ? '' : 'is-hidden'}`}>
+             <AgentManagementPanel
+               isActive={activeNav === 'agents'}
++              extraTabs={agentManagementExtraTabs}
+               onUseAgent={handleUseAgent}
+               onUsePrompt={handleUseAgentPrompt}
+               onUseAgentGroup={handleUseAgentGroup}
+diff --git a/jiuwenswarm/channels/web/frontend/src/applicationPlugins/manifest.ts b/jiuwenswarm/channels/web/frontend/src/applicationPlugins/manifest.ts
+index 7b99c2255..810828260 100644
+--- a/jiuwenswarm/channels/web/frontend/src/applicationPlugins/manifest.ts
++++ b/jiuwenswarm/channels/web/frontend/src/applicationPlugins/manifest.ts
+@@ -41,6 +41,26 @@ export function enabledApplicationPlugins(plugins: ApplicationPluginContribution
+   return plugins.filter(plugin => plugin.enabled !== false && plugin.render_mode !== 'none');
+ }
+ 
++/**
++ * A contribution whose ``nav_key`` starts with this prefix is a tab of the expert
++ * management page (专家管理), e.g. ``agent-management:online-experts``, not a nav rail entry.
++ */
++export const AGENT_MANAGEMENT_TAB_PREFIX = 'agent-management:';
++
++export function isAgentManagementTab(plugin: ApplicationPluginContribution): boolean {
++  return plugin.nav_key.startsWith(AGENT_MANAGEMENT_TAB_PREFIX);
++}
++
++/** Enabled contributions that get their own nav rail entry and page. */
++export function navRailApplicationPlugins(plugins: ApplicationPluginContribution[]): ApplicationPluginContribution[] {
++  return enabledApplicationPlugins(plugins).filter(plugin => !isAgentManagementTab(plugin));
++}
++
++/** Enabled contributions shown as extra tabs of the expert management page. */
++export function agentManagementTabPlugins(plugins: ApplicationPluginContribution[]): ApplicationPluginContribution[] {
++  return enabledApplicationPlugins(plugins).filter(isAgentManagementTab);
++}
++
+ export async function fetchApplicationPlugins(signal?: AbortSignal): Promise<ApplicationPluginContribution[]> {
+   const response = await fetch(applicationPluginsBase(), {
+     credentials: 'same-origin',
+diff --git a/jiuwenswarm/channels/web/frontend/src/components/AgentManagementPanel/agentManagement.css b/jiuwenswarm/channels/web/frontend/src/components/AgentManagementPanel/agentManagement.css
+index 2e6adff0b..79edc1bbc 100644
+--- a/jiuwenswarm/channels/web/frontend/src/components/AgentManagementPanel/agentManagement.css
++++ b/jiuwenswarm/channels/web/frontend/src/components/AgentManagementPanel/agentManagement.css
+@@ -48,11 +48,19 @@
+ [data-testid='agent-management-panel'][data-variant='mine'],
+ .page-content[data-testid='agent-management-panel'][data-variant='teams'],
+ [data-testid='agent-management-panel'][data-variant='detail'],
+-[data-testid='agent-management-panel'][data-variant='create'] {
++[data-testid='agent-management-panel'][data-variant='create'],
++[data-testid='agent-management-panel'][data-variant='extra'] {
+   overflow-y: hidden;
+   scrollbar-gutter: auto;
+ }
+ 
++/* Host-provided tab (e.g. an application plugin page) fills the space below the tabs, inside the gutter. */
++.agent-management-extra-tab {
++  display: flex;
++  flex: 1 1 auto;
++  min-height: 0;
++}
++
+ [data-testid='agent-management-panel'][data-variant='create'] .agent-management-editor,
+ [data-testid='agent-management-panel'][data-variant='detail'] .agent-management-detail,
+ [data-testid='agent-management-panel'][data-variant='create'] .agent-group-editor,
+diff --git a/jiuwenswarm/channels/web/frontend/src/components/AgentManagementPanel/index.tsx b/jiuwenswarm/channels/web/frontend/src/components/AgentManagementPanel/index.tsx
+index 2782add7a..505540f3a 100644
+--- a/jiuwenswarm/channels/web/frontend/src/components/AgentManagementPanel/index.tsx
++++ b/jiuwenswarm/channels/web/frontend/src/components/AgentManagementPanel/index.tsx
+@@ -3,7 +3,7 @@ import { InstallationFilterSelect, matchesInstallation, type InstallationFilter
+ import { CatalogCacheNotice } from '../marketplace/CatalogCacheNotice';
+ import { catalogAwaitingItems, scheduleCatalogRefresh, catalogScope, withCatalogCache, catalogCacheOf } from '../../features/catalogCache';
+ import { ChevronDown } from 'lucide-react';
+-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
++import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+ import { useTranslation } from 'react-i18next';
+ import { CatalogPage } from './CatalogPage';
+ import { AgentEditor } from './AgentEditor';
+@@ -76,8 +76,19 @@ type AgentManagementPanelProps = {
+     requestId: number;
+   } | null;
+   onViewChange?: (view: PanelView) => void;
++  /** Host-provided pages (e.g. application plugins) shown as tabs after the built-in ones. */
++  extraTabs?: AgentManagementExtraTab[];
+ };
+ 
++export interface AgentManagementExtraTab {
++  id: string;
++  label: string;
++  content: ReactNode;
++}
++
++const EXTRA_TAB_PREFIX = 'extra:';
++const NO_EXTRA_TABS: AgentManagementExtraTab[] = [];
++
+ const EMPTY_DRAFT: AgentDraft = {
+   id: '',
+   name: '',
+@@ -245,12 +256,14 @@ export function AgentManagementPanel({
+   onCreateGroupViaChat,
+   navigationRequest,
+   onViewChange,
++  extraTabs = NO_EXTRA_TABS,
+ }: AgentManagementPanelProps) {
+   const { t } = useTranslation();
+   const client = useMemo<AgentManagementClient>(() => createAgentManagementClient(), []);
+   const groupClient = useMemo<AgentGroupManagementClient>(() => createAgentGroupManagementClient(), []);
+   const [state, dispatch] = useReducer(agentManagementReducer, initialAgentManagementState);
+   const [view, setView] = useState<PanelView>('catalog');
++  const [extraTabId, setExtraTabId] = useState<string | null>(null);
+   useEffect(() => {
+     onViewChange?.(view);
+   }, [view, onViewChange]);
+@@ -336,6 +349,7 @@ export function AgentManagementPanel({
+     lastNavigationRequestIdRef.current = request.requestId;
+     setCreateMenuOpen(false);
+     setActionNotice(null);
++    setExtraTabId(null);
+     setView('mine');
+     setMineKind(request.target);
+     if (request.target === 'group') {
+@@ -1364,7 +1378,12 @@ export function AgentManagementPanel({
+ 
+   const isMine = view === 'mine';
+   const isGroupView = view === 'teams' || (isMine && mineKind === 'group');
+-  const panelViewClass = view === 'detail' || view === 'group-detail'
++  const activeExtraTab = (view === 'mine' || view === 'catalog' || view === 'teams') && extraTabId
++    ? extraTabs.find((tab) => tab.id === extraTabId)
++    : undefined;
++  const panelViewClass = activeExtraTab
++    ? 'extra'
++    : view === 'detail' || view === 'group-detail'
+     ? 'detail'
+     : view === 'create' || view === 'group-create'
+       ? 'create'
+@@ -1393,10 +1412,15 @@ export function AgentManagementPanel({
+               wrapperTestId="agent-management-primary-tabs"
+               itemTestId="agent-management-primary-tab"
+               className="page-tabs"
+-              value={isMine ? 'mine' : view}
++              value={activeExtraTab ? `${EXTRA_TAB_PREFIX}${activeExtraTab.id}` : isMine ? 'mine' : view}
+               onChange={(nextView) => {
+                 setCreateMenuOpen(false);
+                 setActionNotice(null);
++                if (nextView.startsWith(EXTRA_TAB_PREFIX)) {
++                  setExtraTabId(nextView.slice(EXTRA_TAB_PREFIX.length));
++                  return;
++                }
++                setExtraTabId(null);
+                 if (nextView === 'teams') setGroupCategory('');
+                 setView(nextView as 'catalog' | 'teams' | 'mine');
+               }}
+@@ -1404,10 +1428,11 @@ export function AgentManagementPanel({
+                 { value: 'catalog', label: t('agentManagement.tabs.catalog') },
+                 { value: 'teams', label: t('agentManagement.tabs.teams') },
+                 { value: 'mine', label: t('agentManagement.tabs.mine') },
++                ...extraTabs.map((tab) => ({ value: `${EXTRA_TAB_PREFIX}${tab.id}`, label: tab.label })),
+               ]}
+ 
+             />
+-            {isMine ? (
++            {activeExtraTab ? null : isMine ? (
+               <CategoryTabs
+                 wrapperTestId="agent-management-secondary-tabs"
+                 itemTestId="agent-management-secondary-tab"
+@@ -1420,6 +1445,7 @@ export function AgentManagementPanel({
+                 ]}
+               />
+             ) : null}
++            {activeExtraTab ? null : (
+             <div className="agent-management-primary-actions" data-testid="agent-management-primary-actions">
+               {!isGroupView && <InstallationFilterSelect value={installationFilter} onChange={value => setInstallationFilter(value)} />}
+               {isGroupView && <InstallationFilterSelect value={groupInstallationFilter} onChange={value => setGroupInstallationFilter(value)} />}
+@@ -1502,6 +1528,7 @@ export function AgentManagementPanel({
+                 </div>
+               ) : null}
+             </div>
++            )}
+           </div>
+           {actionNotice ? (
+             <div
+@@ -1513,6 +1540,16 @@ export function AgentManagementPanel({
+             </div>
+           ) : null}
+           </div>
++          {activeExtraTab ? (
++            <div
++              className="page-shell agent-management-extra-tab"
++              data-testid="agent-management-extra-tab"
++              data-variant={activeExtraTab.id}
++            >
++              {activeExtraTab.content}
++            </div>
++          ) : (
++          <>
+           <CatalogCacheNotice cache={isGroupView ? catalogCacheOf(groupCatalog) : catalogCacheOf(state.catalog)} />
+           {isGroupView ? (
+             <GroupCatalogPage
+@@ -1567,6 +1604,8 @@ export function AgentManagementPanel({
+               onCreate={openCreate}
+             />
+           )}
++          </>
++          )}
+         </>
+       )}
+       {view === 'detail' && (
+diff --git a/jiuwenswarm/channels/web/frontend/tests/applicationPluginTabs.test.mjs b/jiuwenswarm/channels/web/frontend/tests/applicationPluginTabs.test.mjs
+new file mode 100644
+index 000000000..0c9acb908
+--- /dev/null
++++ b/jiuwenswarm/channels/web/frontend/tests/applicationPluginTabs.test.mjs
+@@ -0,0 +1,39 @@
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import {
++  agentManagementTabPlugins,
++  navRailApplicationPlugins,
++  normalizeApplicationPluginManifest,
++} from '../node_modules/.cache/application-plugin-tabs/manifest.mjs';
++
++const contribution = (id, navKey, extra = {}) => ({
++  plugin_id: 'expert-bus',
++  plugin_version: '0.1.0',
++  id,
++  nav_key: navKey,
++  title: id,
++  render_mode: 'iframe',
++  entry_url: `/api/application-plugins/expert-bus/assets/${id}.html`,
++  position: 100,
++  ...extra,
++});
++
++const plugins = normalizeApplicationPluginManifest({
++  api_version: 1,
++  plugins: [
++    contribution('expert-bus-page', 'app:expert-bus'),
++    contribution('online-experts', 'agent-management:online-experts', { position: 10 }),
++    contribution('disabled-tab', 'agent-management:disabled', { enabled: false }),
++    contribution('settings-only', 'agent-management:settings', { render_mode: 'none' }),
++  ],
++});
++
++test('agent-management: contributions become expert management tabs, not rail entries', () => {
++  assert.deepEqual(navRailApplicationPlugins(plugins).map((plugin) => plugin.id), ['expert-bus-page']);
++  assert.deepEqual(agentManagementTabPlugins(plugins).map((plugin) => plugin.id), ['online-experts']);
++});
++
++test('tab contributions keep their gateway entry url', () => {
++  const [tab] = agentManagementTabPlugins(plugins);
++  assert.match(tab.entry_url, /\/application-plugins\/expert-bus\/assets\/online-experts\.html$/);
++});
+-- 
+2.53.0
+
