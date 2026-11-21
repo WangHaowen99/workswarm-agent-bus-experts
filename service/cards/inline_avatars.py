@@ -2,9 +2,9 @@
 
 The cards are single files rendered in a sandboxed iframe whose CSP only lets
 them reach the expert-bus service, so images travel inside the HTML. The
-WorkSwarm SVGs (workswarm/plugin/app/public/img, copied from WorkSwarm's
-src/assets) embed ~800 px bitmaps; a 64 px raster (2x the largest card
-avatar) keeps each card near 60 KB.
+avatars (workswarm/plugin/app/public/img, 128 px PNGs rasterized from WorkSwarm's
+src/assets SVGs) are downscaled to 64 px (2x the largest card avatar), which
+keeps each card near 60 KB.
 
 Rewrites the text between /*avatars:begin*/ and /*avatars:end*/ in
 explore.html and readiness.html. Needs Playwright with a Chromium/Chrome:
@@ -22,7 +22,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).resolve().parent
-SVG_DIR = HERE.parents[1] / "workswarm" / "plugin" / "app" / "public" / "img"
+IMG_DIR = HERE.parents[1] / "workswarm" / "plugin" / "app" / "public" / "img"
 NAMES = ("Team-2", "Team-3", "Team-4", "Team-5", "Team-6", "teamleader")
 CARDS = ("explore.html", "readiness.html")
 SIZE = 64
@@ -35,9 +35,9 @@ def rasterize(chrome: str | None) -> dict[str, str]:
         browser = p.chromium.launch(executable_path=chrome) if chrome else p.chromium.launch()
         page = browser.new_page(viewport={"width": SIZE, "height": SIZE})
         for name in NAMES:
-            svg = base64.b64encode((SVG_DIR / f"{name}.svg").read_bytes()).decode()
+            img = base64.b64encode((IMG_DIR / f"{name}.png").read_bytes()).decode()
             page.set_content(f'<body style="margin:0;background:transparent"><img id="a" width="{SIZE}" height="{SIZE}" '
-                             f'src="data:image/svg+xml;base64,{svg}"></body>')
+                             f'src="data:image/png;base64,{img}"></body>')
             page.wait_for_function("document.getElementById('a').complete")
             png = page.locator("#a").screenshot(omit_background=True)
             out[name] = "data:image/png;base64," + base64.b64encode(png).decode()

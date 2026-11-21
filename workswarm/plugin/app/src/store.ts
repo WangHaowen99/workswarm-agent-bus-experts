@@ -30,7 +30,7 @@ interface Boost { base: number; count: number; until: number }
 
 export const shortName = (n: string) => (n.length > 4 ? n.replace(/(专家|员)$/, "") : n);
 const AVATARS = new Set(["Team-2", "Team-3", "Team-4", "Team-5", "Team-6", "teamleader"]);
-export const avatarUrl = (a?: string) => `img/${a && AVATARS.has(a) ? a : "Team-2"}.svg`;
+export const avatarUrl = (a?: string) => `img/${a && AVATARS.has(a) ? a : "Team-2"}.png`;
 export const pct = (v: number) => Math.round(v > 0 && v < 1 ? v * 100 : v);
 export const isLive = (i: { online?: boolean; last_heartbeat_s: number }) => i.online ?? i.last_heartbeat_s <= 15;
 

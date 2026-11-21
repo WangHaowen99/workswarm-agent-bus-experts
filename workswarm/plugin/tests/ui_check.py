@@ -1,10 +1,10 @@
 """Render the approved mockups and our mock mode at the same timestamps, side by side.
 
-Left = mockup (mockup-team/*.html?rec, window.__seek(t)), right = ours (page or
+Left = mockup (docs/design/*.html?rec, window.__seek(t)), right = ours (page or
 card with ?mock=1, Playwright's fake clock, clicks at the mockup's click times).
 Writes .local/ui-check/<scenario>-<t>.png (side by side) plus the single frames.
 
-    python3 -m http.server 18398 --bind 127.0.0.1 --directory demos/expert-bus &
+    python3 -m http.server 18398 --bind 127.0.0.1 --directory . &
     /tmp/pwvenv/bin/python workswarm/plugin/tests/ui_check.py [launch drawer teams explore readiness]
 
 The page runs inside .local/ui-check/harness-embed.html (a copy of the mockup's
@@ -19,9 +19,9 @@ from pathlib import Path
 
 from playwright.sync_api import Page, sync_playwright
 
-ROOT = Path(__file__).resolve().parents[3]           # demos/expert-bus
+ROOT = Path(__file__).resolve().parents[3]           # repository root
 OUT = ROOT / ".local" / "ui-check"
-MOCKUPS = Path(os.environ.get("MOCKUPS", Path.home() / "work/aha-issues/drafts-1120/mockup-team"))
+MOCKUPS = Path(os.environ.get("MOCKUPS", ROOT / "docs" / "design"))
 SERVE = os.environ.get("UI_CHECK_URL", "http://127.0.0.1:18398")
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 VIEW = {"width": 1440, "height": 900}

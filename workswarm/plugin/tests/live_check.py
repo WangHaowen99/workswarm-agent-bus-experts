@@ -5,7 +5,7 @@ Side effects on the service: starts one explore run, saves its team as
 With --launch AGENT also starts one instance of AGENT on the first connected
 machine through the page's 启动专家 dialog (it keeps running).
 
-    python3 -m http.server 18398 --bind 127.0.0.1 --directory demos/expert-bus &
+    python3 -m http.server 18398 --bind 127.0.0.1 --directory . &
     .venv/bin/python workswarm/plugin/tests/devgateway.py --port 18397 &
     /tmp/pwvenv/bin/python workswarm/plugin/tests/live_check.py [--launch material]
 """

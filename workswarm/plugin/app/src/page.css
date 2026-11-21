@@ -1,4 +1,4 @@
-/* Ported from mockup-team: launch.html (.ol, .dg, .toast), experts.html
+/* Ported from docs/design: launch.html (.ol, .dg, .toast), experts.html
    (.dw drawer), team-saved.html (.tm list, .dw team drawer). Values are the
    mockups'; scopes only keep their equal class names apart. */
 * { box-sizing: border-box; margin: 0; padding: 0; }
