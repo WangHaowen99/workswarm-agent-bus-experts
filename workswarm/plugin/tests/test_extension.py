@@ -161,16 +161,20 @@ def test_native_group_package_binds_team_and_member_env(tmp_path):
                          {"station": "分析", "members": [{"agent_id": "finance-analyst", "display_name": "财务分析专家",
                                                           "avatar": "Team-3"}]}]}
     experts = {"material": {"description": "查指标并给出页码。"}}
-    img = ext.HERE / "frontend" / "dist" / "img"
+    img = ext.HERE / "avatars"
     pkg, digest = ng.build(team, experts, img, tmp_path)
     assert pkg.name == "eb-team-1a2b3c4d"
     manifest = json.loads((pkg / "manifest.json").read_text())
-    assert manifest["agents"] == ["leader", "material", "finance-analyst"] and manifest["display_name"]["zh"] == "年报经营分析团"
-    member = json.loads((pkg / "agents" / "material" / "manifest.json").read_text())
+    # leader only: WorkSwarm would pre-register member templates before the readiness check
+    assert manifest["agents"] == ["leader"] and manifest["display_name"]["zh"] == "年报经营分析团"
+    assert "资料专家" in (pkg / "agents" / "leader" / "AGENT.md").read_text()
+    full, _ = ng.build(team, experts, img, tmp_path / "full", with_members=True)
+    assert json.loads((full / "manifest.json").read_text())["agents"] == ["leader", "material", "finance-analyst"]
+    member = json.loads((full / "agents" / "material" / "manifest.json").read_text())
     assert member["runtime"] == {"provider_name": "agentbus", "config": {"env": {"EXPERT_AGENT_ID": "material"}}}
     assert member["description"] == "查数工位：查指标并给出页码。"
     assert 'check_team(team="team-1a2b3c4d", goal=' in (pkg / "agents" / "leader" / "AGENT.md").read_text()
-    assert not (pkg / "agents" / "material" / "AGENT.md").exists()
+    assert not (full / "agents" / "material" / "AGENT.md").exists() and not (pkg / "agents" / "material").exists()
     assert ng.installed(tmp_path) == {"eb-team-1a2b3c4d": ("team-1a2b3c4d", digest)}
     assert ng.build(team, experts, img, tmp_path)[1] == digest  # stable: an unchanged team is not reinstalled
     twin = {**team, "id": "team-9999ffff", "created_at": "2026-11-21T10:00:00Z"}

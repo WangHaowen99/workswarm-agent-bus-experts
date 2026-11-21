@@ -11,8 +11,13 @@ function onlineOf(team: Team, store: Store) {
   const known = team.stations.flatMap((s) => s.members).map((m) => store.expert(m.agent_id)).filter((e): e is Expert => !!e);
   return { total: known.length, online: known.filter((e) => e.online > 0).length };
 }
-// Only a trial outcome explains a pick the list cannot show; online counts are in the pill.
-const whyOf = (reason?: string) => (reason && /试答/.test(reason) ? reason : "");
+// Only a trial outcome explains a pick the list cannot show (online counts are in the pill);
+// the recruiter's sentence is long, so the row says it in a few words and keeps it as a tooltip.
+const whyOf = (reason?: string) => {
+  if (!reason || !/试答/.test(reason)) return "";
+  const score = /试答\s*(\d+)\s*分/.exec(reason);
+  return score ? `试答 ${score[1]} 分胜出` : "试答胜出";
+};
 const pillClass = (online: number, total: number) => (online === 0 ? "pill off" : online < total ? "pill part" : "pill");
 
 export function TeamsView({ store }: { store: Store }) {
@@ -77,7 +82,7 @@ function TeamDrawer({ store, team, onClose }: { store: Store; team: Team; onClos
               return (
                 <div className="mrow" key={m.agent_id}>
                   <div className={`avw${e && e.online === 0 ? " off" : ""}`}><img src={avatarUrl(m.avatar)} alt="" />{e && <i className={`dot${e.online ? "" : " off"}`} />}</div>
-                  <span className="n">{m.display_name}{whyOf(m.reason) && <span className="why">{whyOf(m.reason)}</span>}</span>
+                  <span className="n" title={m.reason || undefined}>{m.display_name}{whyOf(m.reason) && <span className="why">{whyOf(m.reason)}</span>}</span>
                   {e && <span className={pillClass(e.online, e.total)}>{e.online}/{e.total} 在线</span>}
                 </div>
               );

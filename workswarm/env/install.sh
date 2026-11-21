@@ -9,7 +9,9 @@
 #      (progressive_tool_enabled: false, so the leader sees the MCP tools without tool_search);
 #   4. the application plugin (在线专家 page, 专家管理 tab, presence, native 专家团 sync)
 #      linked into <data>/domain/application_plugins;
-#   5. the team-leader skill `expert-team` into <data>/agent/workspace/skills.
+#   5. the team-leader skill `expert-team` into <data>/agent/workspace/skills (the playbook,
+#      for a user to attach with "/"; the leader is steered by the MCP tool descriptions and
+#      the plan returned by wait_team / wait_check).
 #
 # Restart WorkSwarm afterwards (stop.sh && start.sh): the Gateway loads plugins at start and the
 # agent server's worker imports the provider once. Config changes apply to new team sessions.
@@ -25,7 +27,7 @@ PYTHON="$DEMO_DIR/.venv/bin/python" "$DEMO_DIR/workswarm/provider/build.sh" >/de
 wheel="$(ls "$DEMO_DIR"/workswarm/provider/dist/agentbus_harness-*.whl | tail -n 1)"
 
 # 2-3. custom agent + config (JIUWENSWARM_DATA_DIR selects the data dir for every helper)
-(cd /tmp && JIUWENSWARM_DATA_DIR="$SWARM_HOME" "$SWARM_PY" - "$wheel" "$SWARM_WEB_PORT" "$EXPERT_BUS_MCP_URL" "$DEMO_DIR/workswarm/skills/expert-team") <<'PY' | grep '^install:'
+(cd /tmp && JIUWENSWARM_DATA_DIR="$SWARM_HOME" "$SWARM_PY" - "$wheel" "$SWARM_WEB_PORT" "$EXPERT_BUS_MCP_URL") <<'PY' | grep '^install:'
 import sys
 from pathlib import Path
 
@@ -37,10 +39,6 @@ agent = install_custom_agent(wheel)
 print(f"install: custom agent {agent.name} {agent.version}")
 update_external_cli_agents_in_config([{"cli_agent": "agentbus"}], publish_url=f"ws://127.0.0.1:{web_port}/ws")
 
-# The playbook (skill expert-team) also goes into the leader's static prompt section
-# (DeepAgentSpec.system_prompt -> team_extra): a model that skips skill loading still follows it.
-skill = (Path(sys.argv[4]) / "SKILL.md").read_text(encoding="utf-8")
-LEADER_IDENTITY = skill.split("---", 2)[2].strip() if skill.startswith("---") else skill.strip()
 SERVER = {"name": "expert_bus", "enabled": True, "transport": "streamable-http", "url": mcp_url, "timeout_s": 900}
 
 
@@ -55,14 +53,15 @@ def mutate(data):
     leader = team.setdefault("leader", {})
     leader["display_name"] = "团队负责人"
     leader.pop("persona", None)  # not part of the leader's prompt in this version
-    # The leader's identity section (DeepAgentSpec.system_prompt): compose teams from
-    # Agent Bus experts (skill expert-team) instead of model teammates or own research.
-    data["agents"]["agent_leader"]["system_prompt"] = LEADER_IDENTITY
+    # A team leader's prompt here is WorkSwarm's identity plus the team policy that build_team
+    # returns; agents.agent_leader.system_prompt never reaches it. What steers the leader are
+    # the MCP tool descriptions and the plan wait_team / wait_check return.
+    data["agents"]["agent_leader"].pop("system_prompt", None)
     return data
 
 
 update_config(mutate)
-print(f"install: config agentbus enabled, mcp server {SERVER['name']} -> {mcp_url}, scheduled dispatch, leader playbook")
+print(f"install: config agentbus enabled, mcp server {SERVER['name']} -> {mcp_url}, scheduled dispatch")
 PY
 
 # 4. application plugin (a link, so plugin edits only need a WorkSwarm restart)

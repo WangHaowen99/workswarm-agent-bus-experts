@@ -35,7 +35,8 @@ import httpx
 
 from jiuwenswarm.extensions.sdk import ApplicationPluginExtension, FrontendContribution
 
-LOG = logging.getLogger("expert_bus.plugin")
+# Under the Gateway's own logger namespace so the lines land in its log.
+LOG = logging.getLogger("agent_gateway.extensions.expert_bus")
 HERE = Path(__file__).resolve().parent
 
 
@@ -218,7 +219,7 @@ class ExpertBusPlugin(ApplicationPluginExtension):
             "snapshot": self.snapshot, "expert": self.expert, "launch": self.launch,
             "launch_status": self.launch_status, "connect": self.connect, "teams": self.teams,
             "team": self.team, "delete_team": self.delete_team, "explore": self.explore,
-            "presence": self.presence,
+            "presence": self.presence, "sync_groups": self.sync_groups_method,
         }
         for name, fn in methods.items():
             channel.register_method(METHOD_PREFIX + name, self._handler(fn), local_only=True)
@@ -380,6 +381,10 @@ class ExpertBusPlugin(ApplicationPluginExtension):
             raise ServiceError(str(payload.get("error") or payload)[:300], str(payload.get("code") or "AGENT_SERVER"))
         return payload
 
+    async def sync_groups_method(self, _: dict) -> dict:
+        """WS plugin.expert_bus.sync_groups: resync the native 专家团 now and report what changed."""
+        return await self.sync_groups()
+
     async def sync_groups(self) -> dict[str, list[str]]:
         """Install/refresh one agent_group per saved team and drop the ones whose team is gone."""
         if self._services is None or getattr(self._services, "agent_client", None) is None:
@@ -397,7 +402,7 @@ class ExpertBusPlugin(ApplicationPluginExtension):
         for pid in sorted(set(have) - wanted):
             await self._agent_server(ReqMethod.AGENT_GROUPS_UNINSTALL, {"id": pid})
             done["removed"].append(pid)
-        img_dir = HERE / "frontend" / "dist" / "img"
+        img_dir = HERE / "avatars"
         with tempfile.TemporaryDirectory(prefix="expert-bus-groups-") as tmp:
             for team in teams:
                 pkg, digest = native_groups.build(team, by_agent, img_dir, Path(tmp), names[team["id"]])

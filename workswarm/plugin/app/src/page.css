@@ -170,7 +170,7 @@ img { -webkit-user-drag: none; user-select: none; }
 .dw .station { display: flex; gap: 12px; padding: 9px 0; border-top: 1px solid #f2f2f2; }
 .dw .station:first-child { border-top: none; }
 .dw .station .lb { width: 34px; font-size: 12.5px; color: #999; padding-top: 7px; flex-shrink: 0; }
-.dw .station .ms { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.dw .station .ms { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .dw .mrow { display: flex; align-items: center; gap: 10px; }
 .dw .mrow .avw, .dw .mrow .avw img { width: 30px; height: 30px; }
 .dw .mrow .avw.off img { filter: grayscale(1); opacity: .5; }
