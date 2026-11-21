@@ -1,0 +1,28 @@
+[project]
+name = "agentbus-harness"
+version = "0.1.0"
+description = "openJiuwen harness provider: a WorkSwarm team member backed by an expert on the Agent Bus"
+requires-python = ">=3.11"
+# Both ship with WorkSwarm; the wheel is extracted, not pip-installed, so nothing is vendored.
+dependencies = [
+  "openjiuwen>=0.1.19",
+  "httpx>=0.27,<1.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+
+[project.entry-points."openjiuwen.harness_providers"]
+agentbus = "agentbus_harness.provider:AgentBusProvider"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["agentbus_harness*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+markers = ["integration: needs the running Agent Bus (AGENTBUS_IT=1)"]

@@ -1,0 +1,278 @@
+"""The Agent Bus as seen by a caller: token, Gateway streaming call, instance presence.
+
+* Keycloak ``client_credentials`` token, cached until shortly before it expires.
+* Gateway ``POST /a2a/agents/{agent_id}`` JSON-RPC ``SendStreamingMessage``;
+  the Gateway picks the instance. Errors arrive either as a plain JSON-RPC
+  body (``error.data.code`` / ``retryable``) or as an error frame in the stream.
+* Which instances are online: the expert-bus service ``/api/resolve``, else
+  RDC's instance list. Only used to decide when a retry can go elsewhere.
+
+Every loopback call bypasses proxies (``trust_env=False`` on the client).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from collections.abc import AsyncIterator
+
+import httpx
+
+logger = logging.getLogger(__name__)
+
+CALLER_KEYS = ("gateway_url", "token_url", "client_id", "client_secret", "subject")
+# Gateway codes after which another instance (or the same Gateway a moment
+# later) may succeed. Authorization and validation failures never qualify.
+RETRYABLE_CODES = frozenset(
+    {
+        "ROUTE_NO_CANDIDATES",
+        "ROUTE_RESOLVE_FAILED",
+        "FORWARD_FAILED",
+        "BAD_GATEWAY",
+        "SERVICE_UNAVAILABLE",
+        "RDC_UNAVAILABLE",
+        "DISCOVERY_UNAVAILABLE",
+        "STREAM_INTERRUPTED",
+        "STREAM_NOT_AVAILABLE",
+        "RECEIVER_UNAVAILABLE",
+    }
+)
+
+
+@dataclass(frozen=True)
+class Caller:
+    """The bus client identity from ``caller.json``."""
+
+    gateway_url: str
+    token_url: str
+    client_id: str
+    client_secret: str = field(repr=False)
+    subject: str
+    rdc_url: str = ""
+    registry_token: str = field(default="", repr=False)
+    tenant: str = ""
+
+    @classmethod
+    def load(cls, path: str) -> Caller:
+        raw = json.loads(Path(path).expanduser().read_text(encoding="utf-8"))
+        missing = [key for key in CALLER_KEYS if not raw.get(key)]
+        if missing:
+            raise ValueError(f"{path} lacks {', '.join(missing)}")
+        return cls(
+            gateway_url=str(raw["gateway_url"]).rstrip("/"),
+            token_url=str(raw["token_url"]),
+            client_id=str(raw["client_id"]),
+            client_secret=str(raw["client_secret"]),
+            subject=str(raw["subject"]),
+            rdc_url=str(raw.get("rdc_url") or "").rstrip("/"),
+            registry_token=str(raw.get("registry_token") or ""),
+            tenant=str(raw.get("tenant") or ""),
+        )
+
+
+class GatewayError(Exception):
+    """A failed expert call, classified for the failover decision."""
+
+    def __init__(self, message: str, *, code: str, retryable: bool, category: str = "server_unavailable") -> None:
+        super().__init__(message)
+        self.message = message[:500]
+        self.code = code
+        self.retryable = retryable
+        self.category = category
+
+
+def rpc_error(error: Any, *, http_status: int | None = None) -> GatewayError:
+    """Classify a JSON-RPC ``error`` object from the Gateway."""
+    error = error if isinstance(error, dict) else {"message": str(error)}
+    data = error.get("data") if isinstance(error.get("data"), dict) else {}
+    code = str(data.get("code") or error.get("code") or (f"HTTP_{http_status}" if http_status else "RPC_ERROR"))
+    retryable = data.get("retryable") is True or code in RETRYABLE_CODES
+    category = (
+        "auth_required"
+        if code.startswith("AUTH") or code == "CALLER_NOT_AUTHORIZED"
+        else ("server_unavailable" if retryable else "provider_error")
+    )
+    return GatewayError(str(error.get("message") or code), code=code, retryable=retryable, category=category)
+
+
+def http_error(status: int, body: bytes) -> GatewayError:
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        payload = None
+    if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
+        return rpc_error(payload["error"], http_status=status)
+    retryable = status in (502, 503, 504)
+    return GatewayError(
+        f"Gateway HTTP {status}",
+        code=f"HTTP_{status}",
+        retryable=retryable,
+        category="auth_required" if status in (401, 403) else "server_unavailable",
+    )
+
+
+class TokenCache:
+    """One client-credentials token, refreshed 30 s before it expires."""
+
+    def __init__(self, caller: Caller) -> None:
+        self._caller = caller
+        self._token = ""
+        self._expires = 0.0
+        self._lock = asyncio.Lock()
+
+    def invalidate(self) -> None:
+        self._token, self._expires = "", 0.0
+
+    async def get(self, http: httpx.AsyncClient) -> str:
+        async with self._lock:
+            if self._token and time.monotonic() < self._expires:
+                return self._token
+            caller = self._caller
+            try:
+                response = await http.post(
+                    caller.token_url,
+                    data={
+                        "grant_type": "client_credentials",
+                        "client_id": caller.client_id,
+                        "client_secret": caller.client_secret,
+                    },
+                    timeout=10,
+                )
+            except httpx.HTTPError as exc:
+                raise GatewayError(
+                    f"token endpoint unreachable: {type(exc).__name__}", code="TOKEN_UNREACHABLE", retryable=True
+                ) from exc
+            if response.status_code >= 400:
+                raise GatewayError(
+                    f"token endpoint HTTP {response.status_code}",
+                    code=f"TOKEN_HTTP_{response.status_code}",
+                    retryable=response.status_code >= 500,
+                    category="auth_required",
+                )
+            payload = response.json()
+            self._token = str(payload["access_token"])
+            self._expires = time.monotonic() + max(0.0, float(payload.get("expires_in") or 60) - 30)
+            return self._token
+
+
+def request_body(brief: str, metadata: dict[str, Any]) -> dict[str, Any]:
+    message: dict[str, Any] = {"messageId": str(uuid.uuid4()), "role": "ROLE_USER", "parts": [{"text": brief}]}
+    if metadata:
+        message["metadata"] = metadata
+    return {"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "SendStreamingMessage", "params": {"message": message}}
+
+
+async def open_stream(
+    http: httpx.AsyncClient,
+    caller: Caller,
+    tokens: TokenCache,
+    agent_id: str,
+    body: dict[str, Any],
+    *,
+    timeout: httpx.Timeout,
+) -> httpx.Response:
+    """POST the call and return the open SSE response, or raise ``GatewayError``.
+
+    A 401 refreshes the token once (it may have been revoked early).
+    """
+    url = f"{caller.gateway_url}/a2a/agents/{agent_id}"
+    for refresh in (False, True):
+        headers = {
+            "Authorization": "Bearer " + await tokens.get(http),
+            "X-User-ID": caller.subject,
+            "Accept": "text/event-stream",
+            "Content-Type": "application/json",
+        }
+        request = http.build_request("POST", url, json=body, headers=headers, timeout=timeout)
+        response = await http.send(request, stream=True)
+        if response.status_code == 401 and not refresh:
+            await response.aclose()
+            tokens.invalidate()
+            continue
+        if response.status_code >= 400 or "text/event-stream" not in response.headers.get("content-type", ""):
+            # Admission and routing failures come back as one JSON-RPC body, not a stream.
+            raw = await response.aread()
+            await response.aclose()
+            raise http_error(response.status_code, raw) if response.status_code >= 400 else _plain_error(raw)
+        return response
+    raise AssertionError("unreachable")
+
+
+def _plain_error(raw: bytes) -> GatewayError:
+    try:
+        payload = json.loads(raw)
+    except ValueError:
+        return GatewayError("Gateway answered without a stream", code="NOT_A_STREAM", retryable=True)
+    if isinstance(payload, dict) and "error" in payload:
+        return rpc_error(payload["error"])
+    return GatewayError("Gateway answered without a stream", code="NOT_A_STREAM", retryable=True)
+
+
+async def sse_frames(response: httpx.Response) -> AsyncIterator[dict[str, Any]]:
+    """Yield each SSE ``data`` payload as JSON (non-JSON payloads are skipped)."""
+    data: list[str] = []
+    async for line in response.aiter_lines():
+        if line == "":
+            if data:
+                try:
+                    frame = json.loads("\n".join(data))
+                except ValueError:
+                    frame = None
+                if isinstance(frame, dict):
+                    yield frame
+            data = []
+            continue
+        if line.startswith(":"):
+            continue
+        key, _, value = line.partition(":")
+        if key == "data":
+            data.append(value[1:] if value.startswith(" ") else value)
+    if data:
+        try:
+            frame = json.loads("\n".join(data))
+        except ValueError:
+            return
+        if isinstance(frame, dict):
+            yield frame
+
+
+async def online_instances(http: httpx.AsyncClient, caller: Caller, service_url: str, agent_id: str) -> set[str] | None:
+    """Instance ids currently online for ``agent_id``; ``None`` when nobody can tell."""
+    if service_url:
+        try:
+            response = await http.get(f"{service_url}/api/resolve/{agent_id}", timeout=2)
+            if response.status_code == 200:
+                payload = response.json()
+                return {
+                    str(i.get("instance_id") or i.get("instanceId"))
+                    for i in payload.get("instances", [])
+                    if isinstance(i, dict)
+                    and i.get("online") is not False
+                    and str(i.get("state") or "online").lower() == "online"
+                }
+        except (httpx.HTTPError, ValueError, AttributeError):
+            pass
+    if caller.rdc_url and caller.registry_token:
+        try:
+            response = await http.get(
+                f"{caller.rdc_url}/v2/agents/{agent_id}/instances",
+                timeout=2,
+                headers={"Authorization": "Bearer " + caller.registry_token, "X-Tenant-ID": caller.tenant},
+            )
+            if response.status_code == 200:
+                return {
+                    str(i.get("instanceId"))
+                    for i in response.json().get("instances", [])
+                    if isinstance(i, dict) and str(i.get("health") or "ONLINE").upper() == "ONLINE"
+                }
+            if response.status_code == 404:
+                return set()
+        except (httpx.HTTPError, ValueError, AttributeError):
+            pass
+    return None
