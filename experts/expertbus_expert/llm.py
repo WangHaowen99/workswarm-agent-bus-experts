@@ -148,12 +148,13 @@ async def run_agent(model: ChatModel, messages: list[dict[str, Any]], tools: lis
     Content of a turn that ends in tool calls ("我先查一下…") is held back and sent as reasoning, so
     ``text`` events carry only the answer. Tool calls and results are appended to ``sink``."""
     answered = False
+    plain = False  # set after a turn that ended with reasoning only: retry once without reasoning or tools
     for it in range(max_iters + 2):
-        final_turn = it >= max_iters
-        if final_turn and it > max_iters:
+        final_turn = it >= max_iters or plain
+        if plain or it > max_iters:
             if answered:
                 return
-            # the forced answer came back empty (reasoning used the budget): ask once more without reasoning
+            # the answer came back empty (it stayed in the reasoning): ask once more without reasoning
             messages.append({"role": "user", "content": "请直接给出最终答复。"})
             turn_thinking: int | None = 0
         else:
@@ -193,17 +194,18 @@ async def run_agent(model: ChatModel, messages: list[dict[str, Any]], tools: lis
             yield {"type": "reasoning", "delta": held}
         elif held:
             live = True
-            content.push(held)
+            ev = content.push(held)  # a short answer (under the 80-char hold) must not be dropped
+            if ev:
+                yield ev
         ev = content.flush()
         if ev:
             yield ev
         answered = answered or live
         if not calls:
-            if live or it > max_iters:
+            if live or plain or it > max_iters:
                 return
-            if final_turn:
-                continue  # empty forced answer → one retry without reasoning
-            return
+            plain = True  # empty answer (reasoning only) → one retry without reasoning
+            continue
         assistant: dict[str, Any] = {"role": "assistant", "content": c_all or None, "tool_calls": [
             {"id": c["id"] or "call_" + uuid.uuid4().hex[:12], "type": "function",
              "function": {"name": c["name"], "arguments": c["arguments"] or "{}"}} for c in calls]}

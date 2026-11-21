@@ -67,6 +67,34 @@ def test_agent_loop_caps_iterations_and_retries_empty_answer(index):
     assert sum(1 for e in events if e["type"] == "tool_start") == 2
 
 
+def test_agent_loop_retries_a_first_turn_that_only_reasoned(index):
+    tb = Toolbox(index)
+    model = FakeModel([[("reasoning", "Answer: 1.28%, down 14 bp")], [("text", "1.28%，下降 14 个基点")]])
+    events = collect(run_agent(model, [{"role": "user", "content": "q"}], tb.schemas(["query_metrics"]), tb.call,
+                               for_stream, for_model, max_iters=4, thinking=800))
+    assert [(r["tools"], r["thinking"]) for r in model.requests] == [(True, 800), (False, 0)]
+    assert events[-1] == {"type": "text", "delta": "1.28%，下降 14 个基点"}
+
+
+def test_latest_year_only_expert_never_gets_the_prior_year(index):
+    from expertbus_expert.roles import experts
+
+    role = experts.create({"role": "fin-insight"})
+    role.toolbox = Toolbox(index)
+    ok, res = role.call_tool("query_metrics", {"names": ["净利息收益率"], "years": [2025, 2024]})
+    assert ok and {r["year"] for r in res["rows"]} == {index.period}
+
+
+def test_agent_loop_keeps_a_short_answer_after_tools(index):
+    tb = Toolbox(index)
+    answer = "2025 年净利息收益率 1.28%〔p.16〕，同比下降 14 个基点。"  # between the 24-char flush and 80-char hold
+    model = FakeModel([[("tool_calls", [{"id": "c1", "name": "get_page", "arguments": "{\"page\": 16}"}])],
+                       [("reasoning", "ok"), ("text", answer)]])
+    events = collect(run_agent(model, [{"role": "user", "content": "q"}], tb.schemas(["get_page"]), tb.call,
+                               for_stream, for_model, max_iters=4, thinking=800))
+    assert "".join(e["delta"] for e in events if e["type"] == "text") == answer
+
+
 def test_agent_loop_reports_bad_tool_arguments(index):
     tb = Toolbox(index)
     model = FakeModel([[("tool_calls", [{"id": "x", "name": "get_page", "arguments": "{oops"}])], [("text", "好")]])
