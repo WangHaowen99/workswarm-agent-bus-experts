@@ -121,6 +121,14 @@ def test_all_twelve_roles_have_profile_and_skills():
     assert SPECS["fin-insight"].tools == ["query_metrics"] and SPECS["fin-insight"].thinking == 0
 
 
+def test_extract_draft_takes_the_upstream_delivery_of_a_team_brief():
+    brief = ("# 核验：数值规则 N1–N7\n\n任务：编制工行 2025 年报的「经营分析」章节。\n本工位（核验）：核验写作专家的章节初稿。\n\n"
+             "## 上游交付\n\n### 写作：经营分析章节初稿（writer）\n\n交付文件：`/x/outputs/draft-writer.md`\n\n"
+             "## 经营分析\n营业收入 8,382.70 亿元〔p.14〕。\n\n```json\n{\"role\": \"writer\", \"cited_pages\": [14]}\n```")
+    assert extract_draft(brief) == "## 经营分析\n营业收入 8,382.70 亿元〔p.14〕。"
+    assert extract_draft("请核验：\n```json\n{}\n```\n```\n正文 1.28%〔p.16〕\n```") == "正文 1.28%〔p.16〕"
+
+
 def test_extract_draft():
     assert extract_draft("请核验以下段落：营业收入 8,382.70 亿元〔p.14〕。") == "营业收入 8,382.70 亿元〔p.14〕。"
     assert extract_draft("请核验\n营业收入 8,382.70 亿元") == "营业收入 8,382.70 亿元"

@@ -148,10 +148,27 @@ SPECS: dict[str, Spec] = {
 EXPERT_IDS = tuple(SPECS)
 
 
+UPSTREAM_HEADING = "## 上游交付"  # agentbus member briefs (workswarm/provider inputs.brief)
+_JSON_FENCE = re.compile(r"```json\s*\n.*?```", re.S)
+_DELIVERY_LINE = re.compile(r"^交付文件：.*$", re.M)
+_UPSTREAM_TITLE = re.compile(r"^### .*$", re.M)
+
+
 def extract_draft(text: str) -> str:
-    """The part of a request to be checked: drop a leading instruction line such as 「请核验以下段落：」."""
+    """The part of a request to be checked.
+
+    A team brief carries the work to check under 「## 上游交付」: take that, without the
+    delivery-file lines, the per-upstream headings and the structured-result JSON blocks
+    (otherwise the checks ran on the JSON or on the task text). Otherwise drop a leading
+    instruction line such as 「请核验以下段落：」, or take a fenced block."""
     body = text.strip()
-    fence = re.search(r"```[a-z]*\n(.*?)```", body, re.S)
+    if UPSTREAM_HEADING in body:
+        upstream = body.split(UPSTREAM_HEADING, 1)[1]
+        upstream = _UPSTREAM_TITLE.sub("", _DELIVERY_LINE.sub("", _JSON_FENCE.sub("", upstream)))
+        upstream = re.sub(r"\n{3,}", "\n\n", upstream).strip()
+        if upstream:
+            return upstream
+    fence = re.search(r"```[a-z]*\n(.*?)```", _JSON_FENCE.sub("", body), re.S)
     if fence:
         return fence.group(1).strip()
     m = re.match(r"^(.{0,80}?(?:核验|检查|审核|审阅|校对|定稿|汇总|披露|以下|如下)[^\n：:]{0,40}[：:])\s*", body)
