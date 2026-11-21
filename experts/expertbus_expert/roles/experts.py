@@ -44,7 +44,7 @@ class Spec:
 ANALYST_TOOLS = ["query_metrics", "search_pages", "get_page"]
 SPECS: dict[str, Spec] = {
     "material": Spec(
-        "资料专家", "查数", "Team-2", "从年报中查找指标数值并给出页码，供下游分析和写作引用。",
+        "资料专家", "查数", "Team-3", "从年报中查找指标数值并给出页码，供下游分析和写作引用。",
         [("lookup-metrics", "查指标与页码", "按指标名查当年与上年数值、单位和页码"),
          ("find-passage", "找原文段落", "按关键词定位年报原文所在页"),
          ("metric-sheet", "整理数据底稿", "把查到的指标整理成带页码的数据表")],
@@ -53,7 +53,7 @@ SPECS: dict[str, Spec] = {
         "输出一张 Markdown 表：指标｜2025 年｜2024 年｜页码；表后用一两句说明口径（例如净息差即「净利息收益率」）。只给数，不做分析。",
         max_iters=4, max_tokens=1500, thinking=300),
     "finance-analyst": Spec(
-        "财务分析专家", "分析", "Team-3", "分析盈利能力、收入结构和成本效率，给出带页码的同比结论与原因。",
+        "财务分析专家", "分析", "Team-5", "分析盈利能力、收入结构和成本效率，给出带页码的同比结论与原因。",
         [("profitability", "盈利能力分析", "营收、净利润、ROA/ROE 的同比变化与原因"),
          ("revenue-mix", "收入结构分析", "利息净收入、非利息收入、手续费收入的结构与驱动"),
          ("margin-cost", "息差与成本分析", "净息差、成本收入比的变化与原因")],
@@ -69,7 +69,7 @@ SPECS: dict[str, Spec] = {
         "只调用一次 query_metrics 取当年数据，然后用不超过三条要点给出结论，每条一句话。不计算同比，不读原文页，不解释原因。",
         max_iters=1, max_tokens=500, temperature=0.5, publisher="洞见数据工作室", thinking=0, latest_year_only=True),
     "risk-analyst": Spec(
-        "风险分析专家", "分析", "Team-4", "分析资产质量与风险抵补能力，指出风险变化与来源。",
+        "风险分析专家", "分析", "Team-6", "分析资产质量与风险抵补能力，指出风险变化与来源。",
         [("asset-quality", "资产质量分析", "不良贷款率、不良余额、关注类贷款的变化"),
          ("provision", "拨备充足性分析", "拨备覆盖率、贷款拨备率与风险抵补"),
          ("risk-structure", "风险结构拆解", "按贷款类别看不良的来源")],
@@ -79,7 +79,7 @@ SPECS: dict[str, Spec] = {
         "输出 3–4 段，每个数字带页码，最后一行以「要点：」开头。",
         max_iters=4, max_tokens=3000, thinking=800),
     "capital-analyst": Spec(
-        "资本分析专家", "分析", "Team-5", "分析资本充足水平、资本消耗与分红，判断资本约束。",
+        "资本分析专家", "分析", "Team-6", "分析资本充足水平、资本消耗与分红，判断资本约束。",
         [("capital-adequacy", "资本充足分析", "资本充足率、一级与核心一级资本充足率变化"),
          ("rwa", "风险加权资产分析", "风险加权资产增长与资本消耗"),
          ("dividend", "分红与资本回报", "现金分红安排与资本回报")],
@@ -88,7 +88,7 @@ SPECS: dict[str, Spec] = {
         "必要时 search_pages 查分红与资本管理原文。输出 3–4 段，说明资本水平、变化原因与分红，最后一行以「要点：」开头。",
         max_iters=4, max_tokens=3000, thinking=800),
     "chart": Spec(
-        "图表专家", "图表", "Team-6", "把指标整理成表格并画成图，附带页码来源。",
+        "图表专家", "图表", "Team-5", "把指标整理成表格并画成图，附带页码来源。",
         [("data-table", "制作数据表", "把指标排成带页码的对比表"),
          ("bar-chart", "绘制对比图", "按年份或指标画柱状对比图")],
         ["query_metrics", "compose_table", "render_chart"],
@@ -97,7 +97,7 @@ SPECS: dict[str, Spec] = {
         "回复给出表格和一句图注（含页码），不要在正文里贴 SVG。",
         max_iters=4, max_tokens=1500, thinking=300),
     "visualizer": Spec(
-        "可视化专家", "图表", "Team-3", "用趋势图展示指标走势，可替补图表工位。",
+        "可视化专家", "图表", "Team-4", "用趋势图展示指标走势，可替补图表工位。",
         [("trend-chart", "绘制趋势图", "按年度或季度画折线趋势"),
          ("data-table", "制作数据表", "整理图背后的数据表")],
         ["query_metrics", "compose_table", "render_chart"],
@@ -105,7 +105,7 @@ SPECS: dict[str, Spec] = {
         "再 compose_table 给出数据表。回复给出表格和一句图注（含页码），不要在正文里贴 SVG。",
         max_iters=4, max_tokens=1500, thinking=300),
     "writer": Spec(
-        "写作专家", "写作", "Team-2", "按提纲写报告章节草稿，所有数字带页码引用。",
+        "写作专家", "写作", "Team-3", "按提纲写报告章节草稿，所有数字带页码引用。",
         [("chapter-draft", "撰写章节草稿", "按主题写出带小标题和引用的章节"),
          ("summary", "撰写摘要", "把分析结论写成一段摘要")],
         ANALYST_TOOLS,
@@ -113,7 +113,7 @@ SPECS: dict[str, Spec] = {
         "每个数字紧跟〔p.N〕；同一句里先写当年值再写同比变化。不附核验说明。",
         max_iters=4, max_tokens=3000, thinking=800),
     "numeric-checker": Spec(
-        "数值核验员", "核验", "Team-3", "按 N1–N7 规则确定性核验正文中的每个数字。",
+        "数值核验员", "核验", "Team-6", "按 N1–N7 规则确定性核验正文中的每个数字。",
         [("numeric-check", "数值核验", "逐条执行 N1–N7 并列出问题"),
          ("fix-suggest", "给出改法", "按原文给出正确数值和写法")],
         ["check_numbers", "get_page"],
@@ -121,7 +121,7 @@ SPECS: dict[str, Spec] = {
         "（可 get_page 查原文确认）。不要自行改判工具结论。最后一行「结论：通过」或「结论：需修改（N 处）」。",
         max_iters=2, max_tokens=2000, temperature=0.2, pre=["check_numbers"], thinking=400),
     "citation-checker": Spec(
-        "引用核验员", "核验", "Team-4", "按 C1–C2 规则核对每处页码引用是否属实。",
+        "引用核验员", "核验", "Team-5", "按 C1–C2 规则核对每处页码引用是否属实。",
         [("citation-check", "引用核验", "执行 C1、C2 核对引用页与数值归属"),
          ("source-fix", "更正引用页", "给出正确的引用页码")],
         ["check_citations", "search_pages", "get_page"],
@@ -129,7 +129,7 @@ SPECS: dict[str, Spec] = {
         "（可 search_pages 找到正确页）。不要自行改判工具结论。最后一行「结论：通过」或「结论：需修改（N 处）」。",
         max_iters=2, max_tokens=2000, temperature=0.2, pre=["check_citations"], thinking=400),
     "editor-in-chief": Spec(
-        "主编", "主编", "Team-6", "汇总各工位产出与核验结果，给出定稿意见。",
+        "主编", "主编", "Team-4", "汇总各工位产出与核验结果，给出定稿意见。",
         [("consolidate", "汇总定稿", "合并各工位产出并给出定稿意见"),
          ("check-summary", "核验结果汇总", "汇总数值与引用核验结论")],
         ["check_numbers", "check_citations", "get_page"],
@@ -137,7 +137,7 @@ SPECS: dict[str, Spec] = {
         "②核验汇总表（规则｜结果｜问题数）；③必须修改的问题清单（逐条给出正确写法）；④一句话总评。",
         max_iters=2, max_tokens=2400, temperature=0.2, pre=["check_numbers", "check_citations"], thinking=500),
     "disclosure-officer": Spec(
-        "披露专家", "披露", "Team-5", "对照必披露事项清单，检查稿件覆盖与缺失。",
+        "披露专家", "披露", "Team-2", "对照必披露事项清单，检查稿件覆盖与缺失。",
         [("disclosure-checklist", "披露清单检查", "逐项检查必披露事项是否覆盖"),
          ("gap-source", "补披露指引", "给出缺失事项在年报中的出处页")],
         ["check_disclosure", "search_pages", "get_page"],

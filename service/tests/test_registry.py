@@ -92,4 +92,4 @@ def test_profile_and_digest():
     changed["description"] = "新职责"
     assert card_digest(changed) != p.digest
     bare = parse_card("chart", "not json")
-    assert (bare.display_name, bare.stations, bare.avatar) == ("图表专家", ["图表"], "Team-6")
+    assert (bare.display_name, bare.stations, bare.avatar) == ("图表专家", ["图表"], "Team-5")

@@ -24,20 +24,20 @@
 
 | agent_id | 显示名 | 工位 | 头像 |
 |---|---|---|---|
-| material | 资料专家 | 查数 | Team-2 |
-| finance-analyst | 财务分析专家 | 分析 | Team-3 |
+| material | 资料专家 | 查数 | Team-3 |
+| finance-analyst | 财务分析专家 | 分析 | Team-5 |
 | fin-insight | 财务洞察专家（另一团队发布，和财务分析专家竞争同一工位） | 分析 | Team-4 |
-| risk-analyst | 风险分析专家 | 分析 | Team-4 |
-| capital-analyst | 资本分析专家 | 分析 | Team-5 |
-| chart | 图表专家 | 图表 | Team-6 |
-| visualizer | 可视化专家（图表工位的替补） | 图表 | Team-3 |
-| writer | 写作专家 | 写作 | Team-2 |
-| numeric-checker | 数值核验员 | 核验 | Team-3 |
-| citation-checker | 引用核验员 | 核验 | Team-4 |
-| editor-in-chief | 主编 | 主编 | Team-6 |
-| disclosure-officer | 披露专家 | 披露（不在六工位内） | Team-5 |
+| risk-analyst | 风险分析专家 | 分析 | Team-6 |
+| capital-analyst | 资本分析专家 | 分析 | Team-6 |
+| chart | 图表专家 | 图表 | Team-5 |
+| visualizer | 可视化专家（图表工位的替补） | 图表 | Team-4 |
+| writer | 写作专家 | 写作 | Team-3 |
+| numeric-checker | 数值核验员 | 核验 | Team-6 |
+| citation-checker | 引用核验员 | 核验 | Team-5 |
+| editor-in-chief | 主编 | 主编 | Team-4 |
+| disclosure-officer | 披露专家 | 披露（不在六工位内） | Team-2 |
 
-头像名对应 WorkSwarm 前端 `src/assets/Team-*.svg`。工位顺序：查数 → 分析 → 图表 → 写作 → 核验 → 主编。
+头像名对应 WorkSwarm 前端 `src/assets/Team-*.svg`，取值等于 WorkSwarm 团队区按 member_name 算出的头像（`Team-{2 + h % 5}`，h 为把 `-` 换成 `_` 后的 `h = h*33 + c` 哈希，见 `utils/teamMemberAvatar.ts`）：团队区不读卡片里的头像，两处一致飞入时才不换脸。工位顺序：查数 → 分析 → 图表 → 写作 → 核验 → 主编。
 
 ## 2. AgentCard（RDC 登记内容）
 

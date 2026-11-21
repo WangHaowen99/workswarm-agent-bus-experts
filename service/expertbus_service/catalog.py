@@ -16,18 +16,18 @@ STATIONS = ["查数", "分析", "图表", "写作", "核验", "主编"]
 
 # agent_id -> (display name, station, avatar); contracts §1.
 DIRECTORY: dict[str, tuple[str, str, str]] = {
-    "material": ("资料专家", "查数", "Team-2"),
-    "finance-analyst": ("财务分析专家", "分析", "Team-3"),
+    "material": ("资料专家", "查数", "Team-3"),
+    "finance-analyst": ("财务分析专家", "分析", "Team-5"),
     "fin-insight": ("财务洞察专家", "分析", "Team-4"),
-    "risk-analyst": ("风险分析专家", "分析", "Team-4"),
-    "capital-analyst": ("资本分析专家", "分析", "Team-5"),
-    "chart": ("图表专家", "图表", "Team-6"),
-    "visualizer": ("可视化专家", "图表", "Team-3"),
-    "writer": ("写作专家", "写作", "Team-2"),
-    "numeric-checker": ("数值核验员", "核验", "Team-3"),
-    "citation-checker": ("引用核验员", "核验", "Team-4"),
-    "editor-in-chief": ("主编", "主编", "Team-6"),
-    "disclosure-officer": ("披露专家", "披露", "Team-5"),
+    "risk-analyst": ("风险分析专家", "分析", "Team-6"),
+    "capital-analyst": ("资本分析专家", "分析", "Team-6"),
+    "chart": ("图表专家", "图表", "Team-5"),
+    "visualizer": ("可视化专家", "图表", "Team-4"),
+    "writer": ("写作专家", "写作", "Team-3"),
+    "numeric-checker": ("数值核验员", "核验", "Team-6"),
+    "citation-checker": ("引用核验员", "核验", "Team-5"),
+    "editor-in-chief": ("主编", "主编", "Team-4"),
+    "disclosure-officer": ("披露专家", "披露", "Team-2"),
 }
 ORDER = {agent: i for i, agent in enumerate(DIRECTORY)}
 # Experts that offer the same task under different publishers (§1): they compete for one seat.
