@@ -56,6 +56,7 @@ class Check:
     roster: list[dict[str, Any]] | None = None
     applied: str | None = None
     branches: list[Branch] = field(default_factory=list)
+    goal: str = ""  # the user's request this check prepares a team for (from check_team)
     seq: int = 0
     created_at: float = field(default_factory=time.time)
     done: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
@@ -87,11 +88,11 @@ class CheckService:
         if pace > 0:
             await asyncio.sleep(seconds * pace)
 
-    def start(self, team: dict[str, Any]) -> Check:
+    def start(self, team: dict[str, Any], goal: str = "") -> Check:
         members = [MemberCheck(s["station"], m["agent_id"], m.get("display_name") or m["agent_id"],
                                m.get("avatar") or "", m.get("reason") or "")
                    for s in team.get("stations", []) for m in s.get("members", [])]
-        check = Check(check_id="chk-" + uuid.uuid4().hex[:10], team_id=team["id"], members=members)
+        check = Check(check_id="chk-" + uuid.uuid4().hex[:10], team_id=team["id"], members=members, goal=goal.strip()[:2000])
         self.checks[check.check_id] = check
         self.explore.spawn(self._drive(check, team))
         return check

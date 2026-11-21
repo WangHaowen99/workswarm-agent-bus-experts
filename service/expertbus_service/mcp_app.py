@@ -18,6 +18,8 @@ from mcp.server.mcpserver.resources import Resource
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import CallToolResult, TextContent, ToolAnnotations
 
+from .plan import NEXT, build_plan
+
 if TYPE_CHECKING:
     from .app import Services
 
@@ -78,9 +80,9 @@ def build_mcp(s: "Services") -> MCPServer:
                                        meta=csp_meta, path=s.settings.cards_dir / file, base_url=origin))
 
     @apps.tool(resource_uri=EXPLORE_URI, name="explore_team",
-               description="为目标在 Agent Bus 上按六个工位（查数→分析→图表→写作→核验→主编）探索在线专家、"
-                           "同一工位有竞争者时试答择优。立即返回 run_id，探索过程以卡片实时显示在对话里；"
-                           "接着调用 wait_team 拿到名单。stations 可只探索部分工位。")
+               description="组队第一步：为用户的任务在 Agent Bus 上按六个工位（查数→分析→图表→写作→核验→主编）探索在线专家，"
+                           "同一工位有竞争者时试答择优。专家自带数据和工具（如工商银行 2025 年度报告全文与逐页索引），"
+                           "不用先自己查资料。立即返回 run_id，探索过程以卡片实时显示在对话里；接着调用 wait_team 拿到名单和派工方案。")
     async def explore_team(goal: str, stations: list[str] | None = None) -> CallToolResult:
         run = await s.explore.start(goal, stations)
         return _result({"run_id": run.run_id, "explorer": run.explorer,
@@ -98,9 +100,10 @@ def build_mcp(s: "Services") -> MCPServer:
             data["unfilled"] = empty
         if not roster:
             data["next"] = "没有在线专家可用：先在专家管理页启动专家，再重新 explore_team。"
-        elif run.state == "done":
-            data["next"] = ("用 spawn_teammate 逐个拉入：member_name=agent_id，display_name=显示名，cli_agent=\"agentbus\"，"
-                            "desc 写工位和任务。用户可在卡片上点「保存为专家团」。")
+        else:
+            data.update(build_plan(roster, run.goal, s.registry.agents))
+            data["say"] = f"{len(data['spawn'])} 位在线专家已加入，按六个工位推进。"
+            data["next"] = NEXT
         return _result(data, structured={"run_id": run_id, "state": run.state, "roster": roster})
 
     async def save_team(run_id: str, name: str, description: str = "") -> CallToolResult:
@@ -112,13 +115,13 @@ def build_mcp(s: "Services") -> MCPServer:
 
     @apps.tool(resource_uri=READINESS_URI, name="check_team",
                description="检查已保存的专家团（团 id 或团名）是否就绪：逐个成员核对在线实例与能力卡片，"
-                           "离线的工位局部重探找替补。立即返回 check_id，过程以卡片显示；接着调用 wait_check。")
-    async def check_team(team: str) -> CallToolResult:
+                           "离线的工位局部重探找替补。goal 填用户的任务原话。立即返回 check_id，过程以卡片显示；接着调用 wait_check。")
+    async def check_team(team: str, goal: str = "") -> CallToolResult:
         found = s.teams.get(team)
         if found is None:
             names = "、".join(t["name"] for t in s.teams.list()[:10]) or "（还没有保存的专家团）"
             return _fail(f"找不到专家团 {team}；已有：{names}")
-        check = s.checks.start(found)
+        check = s.checks.start(found, goal)
         return _result({"check_id": check.check_id, "team_id": found["id"],
                         "next": "就绪检查以卡片显示。调用 wait_check(check_id) 拿到本次名单。"},
                        structured={"check_id": check.check_id}, card=READINESS_URI)
@@ -132,8 +135,13 @@ def build_mcp(s: "Services") -> MCPServer:
                     "replacement": (m.replacement or {}).get("agent_id")}
                    for m in check.members if m.status != "ready"]
         data: dict[str, Any] = {"check_id": check_id, "state": check.state, "roster": roster, "changes": changes}
-        if s.checks.pending_decision(check):
-            data["next"] = "有成员被替换或卡片变化：本次按 roster 组队；是否写回专家团由用户在卡片上选「仅本次 / 更新专家团」。"
+        if roster:
+            team = s.teams.get(check.team_id) or {}
+            data.update(build_plan(roster, check.goal or str(team.get("description") or ""), s.registry.agents))
+            data["say"] = "全员就绪，按六个工位开始执行。"
+            data["next"] = NEXT
+            if s.checks.pending_decision(check):
+                data["next"] += "有成员被替补：本次按 roster 组队，是否写回专家团由用户在卡片上选，不用你处理。"
         return _result(data, structured={"check_id": check_id, "state": check.state, "roster": roster})
 
     async def apply_check(check_id: str, mode: str) -> CallToolResult:
