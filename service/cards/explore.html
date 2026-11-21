@@ -21,7 +21,7 @@
   .dh .sp { flex: 1; }
   .dh .cnt { font-size: 12px; color: #888; font-variant-numeric: tabular-nums; }
   .gw { position: relative; }
-  .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; position: relative; }
+  .grid { display: grid; grid-template-columns: repeat(5, 1fr); grid-auto-rows: 86px; gap: 8px; position: relative; min-height: 180px; align-content: start; }
   .gc { height: 86px; border: 1px solid #ececec; border-radius: 10px; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; position: relative; opacity: 0; min-width: 0; }
   .gc .avw { position: relative; width: 30px; height: 30px; }
   .gc .avw img { width: 30px; height: 30px; border-radius: 50%; }
@@ -148,8 +148,9 @@ function ingest(view) {
   ensureSlots(view.stations || []);
   const sweeping = view.state === 'running' && (view.stations || []).some((s) => s.state === 'pending' || s.state === 'scanning');
   if (!sweeping && M.sweepEnd === null) {
-    const passes = Math.max(1, Math.ceil((Math.max(t, M.sweep0) - M.sweep0) / 1.5 - 1e-6));
-    M.sweepEnd = M.sweep0 + passes * 1.5;
+    // finish the pass in flight; one that just began (< 0.1 s, still faint) is dropped
+    const k = Math.max(0, t - M.sweep0) / 1.5, done = Math.floor(k);
+    M.sweepEnd = M.sweep0 + 1.5 * Math.max(1, k - done < 0.07 ? done : done + 1);
   }
   for (const st of view.stations || []) {
     for (const v of st.candidates || []) {

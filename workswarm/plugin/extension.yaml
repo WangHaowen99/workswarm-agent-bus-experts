@@ -1,0 +1,10 @@
+id: expert-bus
+name: 在线专家
+version: 0.1.0
+description: Agent Bus 上的在线专家、机器、启动和专家团；数据经插件后端读 expert-bus 服务
+author: agent-hub-alpha
+min_jiuwenswarm_version: "0.2.5"
+package_type: application
+dependencies: {}
+permissions:
+  - outbound_network

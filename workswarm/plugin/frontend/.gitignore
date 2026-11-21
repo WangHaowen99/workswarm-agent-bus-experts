@@ -1,0 +1,2 @@
+# The Gateway serves frontend/dist as-is: keep the built page in git.
+!dist/
