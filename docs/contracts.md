@@ -80,6 +80,9 @@ JSON，UTF-8。时间用 ISO8601 + 毫秒，持续时间用秒（float）。
 - `card_digest` 计算时去掉 `supportedInterfaces`（各实例地址不同）。
 - 心跳精确时间只对节点代理拉起或 `/connect` 接入的实例可用；其他实例的「最近心跳」= 最近一次在 RDC 看到。
 - 节点代理按自己的 `--ports` 范围分配端口（远端经反向隧道时不冲突）。
+- `total`：同一台机器上新登记的实例顶替该专家已离开这台机器的旧实例（重启不累加）；没有后继的离线实例仍计入（停掉的图表专家显示 0/1）。
+- `DELETE /teams/{id}` 发 SSE `team.deleted {team_id}`。
+- 招募官（Loop Forest）的运行由服务镜像成同样的事件：`trial.start` 取自招募官 trace 的「试答 <agent_id>：…」，问题用 `trials.json`，并保证在该候选的 `trial.done` 之前；局部重探向 `POST 18310/api/explore` 显式传 `seat`（离线成员 agent_id）和 `exclude`（团里其他成员）。
 
 ## 5. 节点代理协议（节点代理 → 服务）
 
@@ -96,11 +99,16 @@ JSON，UTF-8。时间用 ISO8601 + 毫秒，持续时间用秒（float）。
 | `explore_team` | `goal` | `{run_id}`，立即返回 | `ui://expert-bus/explore`：探索树、候选、落工位、「保存为专家团」 |
 | `wait_team` | `run_id` | `{roster:[{station, agent_id, display_name, reason}]}`，阻塞到探索结束 | 无 |
 | `save_team` | `run_id, name` | `{team_id}`（卡片按钮调用，visibility 含 `app`） | 无 |
-| `check_team` | `team` | `{check_id}`，立即返回 | `ui://expert-bus/readiness`：就绪逐行、离线、局部重探、「仅本次 / 更新专家团」 |
+| `check_team` | `team, goal?` | `{check_id}`，立即返回；`goal` 是用户原话，写进任务说明 | `ui://expert-bus/readiness`：就绪逐行、离线、局部重探、「仅本次 / 更新专家团」 |
 | `wait_check` | `check_id` | `{roster:[...]}` | 无 |
 | `apply_check` | `check_id, mode` | `{ok}`（卡片按钮调用） | 无 |
 
 拿到 roster 后，团队负责人用原生 `spawn_teammate`：`member_name = agent_id`，`display_name = 显示名`，`cli_agent = "agentbus"`，`desc` 写工位和任务。
+
+`wait_team` / `wait_check` 的返回在 `roster` 之外带上派工方案（`plan.py`），负责人照抄：
+- `spawn`：`[{member_name, display_name, cli_agent:"agentbus", desc}]`；
+- `tasks`：`[{task_id, title, assignee, depends_on, content}]`，一次 `create_task(tasks=…)`。`task_id` = `<data|ana|chart|draft|check|final>-<agent_id>`，依赖：查数 → 分析（每位分析专家一个，并行）→ 图表 → 写作（也依赖全部分析）→ 核验（两个并行）→ 主编；
+- `say`：开工前那一句；`next`：怎么用以上三项。
 
 卡片 → 宿主（需要 WorkSwarm 补丁）：`ui/notifications/member-anchors` `{members:[{member_name, rect:{x,y,w,h}}]}`，rect 是卡片 iframe 内坐标；宿主在这些成员 spawned 时从锚点飞到成员列表。
 
@@ -108,4 +116,7 @@ JSON，UTF-8。时间用 ISO8601 + 毫秒，持续时间用秒（float）。
 
 - 第三方成员 provider 名 `agentbus`（wheel，entry point 组 `openjiuwen.harness_providers`）。member_name 即 agent_id；每轮经 Gateway `SendStreamingMessage` 调 `/a2a/agents/{agent_id}`，把第 3 节事件映射为思考（REASONING 通道）、工具卡（ItemLifecycle STARTED/COMPLETED）、正文（ANSWER 通道）；回合结束以成员身份完成任务（`OPENJIUWEN_TEAM_JOIN` + ExternalTeamClient）。流中断或实例掉线：等待 ≤15 秒让 RDC 剔除后重试一次（Gateway 会选到别的在线实例），并输出一行「实例 X 离线，已切到 Y」。
 - 在线状态事件（需要 WorkSwarm 前端补丁）：WS 事件 `team.member.presence`，`{member_name, online:bool, instances:int, machine:str}`，由插件后端（Gateway 进程内）订阅服务 `/api/events` 后广播；前端按 member_name 在头像右下角画点。
-- 侧栏插件 `expert-bus`：整页 iframe（在线专家、机器、启动、专家团）；若 WorkSwarm 补丁提供「专家管理」页签槽位，则同一页面挂进页签。
+- 插件 `expert-bus` 只贡献「专家管理 → 在线专家」页签（补丁 c 的 `agent-management:` 槽位），不占导航栏；新连上的客户端在 2 秒内单独收到一份在线状态快照。
+- 成员把专家的正文写进团队共享产物目录（`<team-context>` 里的「最终产物目录」）：`<task_id>-<agent_id>.md`，完成说明第一行是这个路径。
+- 原生专家团：每个保存的团同步成 agent_group 包 `eb-<团 id>`（插件经 Agent Server 的 `agent_groups.import_local / uninstall`，启动时和 `team.saved` / `team.deleted` 时）。`leader` 模板的 AGENT.md 写明先 `check_team(team=<团 id>)`；成员模板 `runtime = {provider_name: agentbus, config.env.EXPERT_AGENT_ID: <agent_id>}`。在 WorkSwarm 里 `dispatch_mode: scheduled` 时绑定专家团不预建成员，所以就绪卡片先于成员出现。
+- 插件页的「使用该专家团 / 重新探索」在宿主里开新的集群模式会话：派发宿主事件 `jiuwen:new-conversation {mode:"team", skillName:"expert-team", suffixText}`（输入框里是技能 chip 加请求文字，用户补全后发送）。
