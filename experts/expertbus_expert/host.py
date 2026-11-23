@@ -71,8 +71,9 @@ class ExpertExecutor(AgentExecutor):
             started = asyncio.get_running_loop().time()
             LOG.info("task %s start: %s", task.id, context.get_user_input()[:60].replace("\n", " "))
             await updater.start_work()
+            model = getattr(self.role, "model_name", lambda: "")()
             await self._emit(updater, task, {"type": "phase", "name": "start", "instance": self.instance() or "",
-                                             "machine": self.machine})
+                                             "machine": self.machine, "model": model})
             text: list[str] = []
             result: dict[str, Any] | None = None
             try:

@@ -43,6 +43,26 @@ TERMINAL_STATES = frozenset(
     }
 )
 SWITCH_LINE = "实例 {old} 离线，已切到 {new}"
+QUERY_LINE = "连接中断，正在查询原调用，不会重做"
+WAIT_LINES = {
+    "upstream": "等上游完成",
+    "paused": "已暂停，等你继续",
+    "review": "复核仍不通过，等你审阅",
+    "offline": "专家已下线，等你在卡片上换人",
+}
+
+
+def notice(output_id: str, line: str) -> Mapped:
+    """A one-line status in the member's answer (waiting, querying)."""
+    return Mapped(
+        OutputEvent(
+            output_id=output_id,
+            kind=OutputKind.TEXT,
+            content=line + "\n\n",
+            operation=OutputOperation.DELTA,
+            channel=OutputChannel.ANSWER,
+        )
+    )
 
 
 def json_safe(value: Any) -> Any:
@@ -71,6 +91,7 @@ class Attempt:
     replaces: str | None = None
     instance: str | None = None
     machine: str | None = None
+    model: str | None = None
     remote_task_id: str | None = None
     state: str | None = None
     state_text: str = ""
@@ -229,6 +250,7 @@ class Attempt:
             if name == "start":
                 self.instance = str(event.get("instance") or "") or None
                 self.machine = str(event.get("machine") or "") or None
+                self.model = str(event.get("model") or "") or self.model
                 if self.replaces and self.instance and self.instance != self.replaces:
                     line = SWITCH_LINE.format(old=self.replaces, new=self.instance)
                     mapped.append(

@@ -12,7 +12,7 @@ import httpx
 import uvicorn
 from fastapi import APIRouter, Body, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 
 from .catalog import STATIONS
 from .checks import CheckService
@@ -24,6 +24,7 @@ from .gateway import GatewayClient
 from .mcp_app import CardResource, build_mcp, mcp_routes
 from .nodes import Nodes
 from .registry import RdcClient, Registry
+from .runs import PlanError, Plans
 from .teams import TeamStore
 
 LOG = logging.getLogger("expertbus.service")
@@ -40,6 +41,23 @@ class Services:
     checks: CheckService
     teams: TeamStore
     connector: Connector
+    plans: Plans
+
+    def plan_for(self, source_id: str) -> dict[str, Any]:
+        """The graph of a finished exploration or readiness check (built on first ask)."""
+        run = self.explore.runs.get(source_id)
+        if run is not None:
+            if run.state != "done" or not run.roster:
+                raise PlanError(f"exploration {source_id} is {run.state}")
+            return self.plans.propose("explore", source_id, run.goal, run.roster)
+        check = self.checks.checks.get(source_id)
+        if check is not None:
+            if check.state == "running" or not check.roster:
+                raise PlanError(f"readiness check {source_id} is {check.state}")
+            team = self.teams.get(check.team_id) or {}
+            return self.plans.propose("check", source_id, check.goal or str(team.get("description") or ""),
+                                      check.roster, team_id=check.team_id)
+        raise PlanError(f"unknown exploration or check {source_id}", 404)
 
     def save_team(self, run_id: str, name: str, description: str = "") -> dict[str, Any]:
         run = self.explore.runs[run_id]
@@ -89,7 +107,8 @@ def build_services(settings: Settings, rdc_transport: httpx.AsyncBaseTransport |
     teams = TeamStore(settings.state_dir / "teams.json" if settings.state_dir else None)
     return Services(settings=settings, bus=bus, registry=registry, nodes=Nodes(bus, registry, settings.node_timeout),
                     gateway=gateway, explore=explore, checks=CheckService(bus, registry, teams, explore), teams=teams,
-                    connector=Connector(c, registry, settings.experts_dir, interval=settings.heartbeat_interval))
+                    connector=Connector(c, registry, settings.experts_dir, interval=settings.heartbeat_interval),
+                    plans=Plans(bus, registry, settings.state_dir))
 
 
 def api_router(s: Services) -> APIRouter:
@@ -252,6 +271,64 @@ def api_router(s: Services) -> APIRouter:
             return s.checks.apply(check_id, str(body.get("mode") or ""))
         except (ValueError, RuntimeError) as exc:
             raise HTTPException(409, str(exc)) from exc
+
+    # ---- confirmed graphs and formal results (contracts §4.2) -----------------------------------
+    def plan_call(fn, *args: Any) -> Any:  # type: ignore[no-untyped-def]
+        try:
+            return fn(*args)
+        except PlanError as exc:
+            raise HTTPException(exc.status, str(exc)) from exc
+
+    @r.get("/plans/source/{source_id}")
+    async def plan_of_source(source_id: str) -> dict[str, Any]:
+        p = plan_call(s.plan_for, source_id)
+        return s.plans.view(p["plan_id"])
+
+    @r.get("/plans/{plan_id}")
+    async def plan_view(plan_id: str) -> dict[str, Any]:
+        return plan_call(s.plans.view, plan_id)
+
+    @r.post("/plans/{plan_id}/{action}")
+    async def plan_action(plan_id: str, action: str, body: dict[str, Any] = Body(default={})) -> dict[str, Any]:
+        acts = {"confirm": lambda: s.plans.confirm(plan_id),
+                "pause": lambda: s.plans.set_paused(plan_id, True),
+                "resume": lambda: s.plans.set_paused(plan_id, False),
+                "review": lambda: s.plans.decide_review(plan_id, str(body.get("decision") or "")),
+                "approve": lambda: s.plans.approve(plan_id),
+                "swap": lambda: s.plans.swap(plan_id, str(body.get("node_id") or ""), str(body.get("agent_id") or ""))}
+        if action not in acts:
+            raise HTTPException(404, "unknown action")
+        plan_call(acts[action])
+        return s.plans.view(plan_id)
+
+    @r.get("/plans/{plan_id}/report")
+    async def plan_report(plan_id: str) -> PlainTextResponse:
+        text = plan_call(s.plans.report_text, plan_id)
+        return PlainTextResponse(text, media_type="text/markdown; charset=utf-8",
+                                 headers={"Content-Disposition": f'attachment; filename="{plan_id}.md"'})
+
+    @r.post("/claims")
+    async def claim(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        """A member asks before it calls an expert for a board task (run / reuse / query / wait / reject)."""
+        wait_s = min(float(body.get("wait_s") or 20.0), 25.0)
+        return await s.plans.claim(str(body.get("task_id") or ""), str(body.get("member") or ""), wait_s)
+
+    @r.post("/calls/{call_id}/{action}")
+    async def call_action(call_id: str, action: str, body: dict[str, Any] = Body(default={})) -> dict[str, Any]:
+        if action == "remote":
+            return plan_call(s.plans.remote, call_id, str(body.get("remote_task_id") or ""),
+                             str(body.get("instance") or ""), str(body.get("machine") or ""))
+        if action == "querying":
+            return plan_call(s.plans.querying, call_id)
+        if action == "lost":
+            return plan_call(s.plans.lost, call_id, str(body.get("reason") or "unknown"))
+        if action == "commit":
+            result = body.get("result") if isinstance(body.get("result"), dict) else None
+            elapsed = body.get("elapsed_s")
+            return plan_call(s.plans.commit, call_id, str(body.get("text") or ""), result,
+                             str(body.get("instance") or ""), str(body.get("machine") or ""),
+                             str(body.get("model") or ""), float(elapsed) if elapsed is not None else None)
+        raise HTTPException(404, "unknown action")
 
     @r.get("/cards/{name}", response_class=HTMLResponse)
     async def card(name: str) -> str:

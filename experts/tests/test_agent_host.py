@@ -195,7 +195,7 @@ def test_executor_sends_phase_start_first_and_rejects_when_busy():
     q1, q2 = asyncio.run(go())
     s1 = status_events(q1)
     assert s1[0][0] == "TASK_STATE_WORKING" and s1[0][1] is None            # start_work
-    assert s1[1][1] == {"type": "phase", "name": "start", "instance": "i-1", "machine": "mac-local"}
+    assert s1[1][1] == {"type": "phase", "name": "start", "instance": "i-1", "machine": "mac-local", "model": ""}
     assert [e[1]["type"] for e in s1[2:4]] == ["reasoning", "text"]
     assert s1[-1][0] == "TASK_STATE_COMPLETED"
     assert sum(1 for e in s1 if e[1] and e[1].get("name") == "start") == 1   # the role's own start is dropped

@@ -26,6 +26,8 @@ from agentbus_harness import AgentBusConfig, AgentBusHarness
 from agentbus_harness.inputs import Signal, Upstream
 from agentbus_harness.team import Completion, TeamTask
 
+from agentbus_harness.mapping import QUERY_LINE
+
 from fake_bus import COMPLETED, FakeBus, artifact, run, start, status, submitted
 
 HANDOFF = """<team-clock now="2026-11-21 09:00:00 +08:00"/>
@@ -67,6 +69,7 @@ class FakeTeam:
         self.completed: list[tuple[str, str, str]] = []
         self.queue: list[TeamTask] = []  # pending tasks assigned to the member (autonomous follow-on)
         self.signals: list[Signal] = []
+        self.log: list[tuple[str, Any]] = []  # board writes in order (branch tasks, completions, cancels)
 
     async def pick(self, signal: Signal) -> TeamTask | None:
         self.signals.append(signal)
@@ -80,7 +83,16 @@ class FakeTeam:
 
     async def complete(self, task: TeamTask, *, summary: str, note: str) -> Completion:
         self.completed.append((task.task_id, summary, note))
+        self.log.append(("complete", task.task_id))
         return self.completion
+
+    async def add_tasks(self, specs: list[dict[str, Any]]) -> list[str]:
+        self.log.append(("add", [s["task_id"] for s in specs]))
+        return [s["task_id"] for s in specs]
+
+    async def cancel(self, task_id: str) -> bool:
+        self.log.append(("cancel", task_id))
+        return True
 
 
 TASK = TeamTask(
@@ -113,6 +125,7 @@ def make(
             "skill_conflict": "skip",
             "failover_wait_s": 3,
             "probe_interval_s": 0.05,
+            "query_timeout_s": 1,
             **cfg,
         }
     )
@@ -178,9 +191,17 @@ async def test_handoff_maps_stream_and_completes_task(tmp_path: Path, monkeypatc
     body = call["body"]
     assert body["method"] == "SendStreamingMessage"
     message = body["params"]["message"]
-    brief = message["parts"][0]["text"]
-    assert brief.startswith("# 应收账款分析\n\n分析应收账款周转天数 & 坏账")
-    assert "## 上游交付\n\n### 取数（fetcher）\n\n营收 100 亿" in brief and "member_complete_task" not in brief
+    # the brief is the service's (built from formal results), not the board's
+    assert message["parts"][0]["text"] == "# 应收账款分析\n\n（服务给的说明 1）"
+    [(_, claim)] = bus.reports("claims")
+    assert claim == {"task_id": "task-1", "member": "material", "wait_s": 20.0}
+    # the remote task id is reported as soon as it appears, then again once the instance is known
+    remotes = bus.reports("remote")
+    assert [p for p, _ in remotes] == ["/api/calls/c-1/remote"] * 2
+    assert [(b["remote_task_id"], b["instance"]) for _, b in remotes] == [("rt-1", ""), ("rt-1", "i-a")]
+    [(path, commit)] = bus.reports("commit")
+    assert path == "/api/calls/c-1/commit" and commit["text"] == "收到：你好。" and commit["result"] == {"metrics": [1]}
+    assert commit["instance"] == "i-a" and commit["machine"] == "m1"
     assert message["metadata"] == {"session": "host-1", "team": "team-x", "member": "material", "task_id": "task-1"}
 
     [(task_id, summary, note)] = team.completed
@@ -281,7 +302,10 @@ async def test_stream_break_waits_for_registry_then_switches_instance(
     assert end.kind is TurnEventKind.FINISHED and end.result.final_output == "完整答案"
     assert len(bus.calls) == 2 and bus.resolve_calls >= 3 and elapsed < 2.5
     answer = text_of(events, OutputChannel.ANSWER)
-    assert answer == "半截实例 i-a 离线，已切到 i-b\n\n完整答案"
+    # the broken call is queried first; only when its instance is gone is a new attempt sent
+    assert answer == f"半截{QUERY_LINE}\n\n实例 i-a 离线，已切到 i-b\n\n完整答案"
+    assert [b["reason"] for _, b in bus.reports("lost")] == ["instance_gone"] and bus.get_task_calls
+    assert [p for p, _ in bus.reports("commit")] == ["/api/calls/c-2/commit"]
     assert end.result.provider_data["attempts"] == 2 and harness.instance == "i-b"
     waits = [p for p in payloads(events, ProviderEvent) if p.event_type == "failover.wait"]
     assert waits[0].payload == {"instance": "i-a", "code": "STREAM_LOST"}
@@ -331,8 +355,10 @@ async def test_second_failure_fails_the_turn_and_leaves_the_task_open(
         await harness.start(context())
         end = terminal(await run_turn(harness, HANDOFF))
         await harness.stop()
-    assert end.kind is TurnEventKind.FAILED and end.result.error.code == "STREAM_LOST"
+    # the second instance is still online but silent: the result is unknown and nothing is resent
+    assert end.kind is TurnEventKind.FAILED and end.result.error.code == "REMOTE_UNKNOWN"
     assert len(bus.calls) == 2 and team.completed == []
+    assert [b["reason"] for _, b in bus.reports("lost")] == ["instance_gone", "unknown"]
 
 
 async def test_unauthorized_fails_without_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -440,3 +466,99 @@ async def test_autonomous_member_goes_on_to_its_next_assigned_task(
     tool_ids = {e.item_id for e in events if isinstance(e.event, ItemLifecycleEvent)}
     assert len(tool_ids) == 2  # each task's tool items carry their own scope
     assert [a["task_title"] for a in bus.activity] == ["应收账款分析", "应收账款分析", "写摘要", "写摘要"]
+
+
+async def test_a_broken_stream_is_queried_not_resent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    done = {"id": "rt-1", "status": {"state": COMPLETED},
+            "artifacts": [{"name": "answer", "parts": [{"text": "查回来的答案"}, {"data": {"type": "result", "n": 2}}]}]}
+    async with FakeBus() as bus:
+        bus.scripts = [[("frame", submitted()), start("i-a"), ("frame", status({"type": "text", "delta": "半"})), ("break",)]]
+        bus.online = [["i-a"]]
+        bus.get_tasks = [(200, {"jsonrpc": "2.0", "id": "1", "result": {"id": "rt-1", "status": {"state": "TASK_STATE_WORKING"}}}),
+                         (200, {"jsonrpc": "2.0", "id": "1", "result": done})]
+        team = FakeTeam(TASK)
+        harness = make(bus, tmp_path, monkeypatch, team=team)
+        await harness.start(context())
+        events = await run_turn(harness, HANDOFF)
+        await harness.stop()
+    end = terminal(events)
+    assert end.kind is TurnEventKind.FINISHED and end.result.final_output == "查回来的答案"
+    assert len(bus.calls) == 1 and len(bus.get_task_calls) == 2
+    assert bus.get_task_calls[0]["body"]["params"] == {"id": "rt-1"} and bus.get_task_calls[0]["path"] == "/a2a/agents/material"
+    assert QUERY_LINE in text_of(events, OutputChannel.ANSWER)
+    assert [p for p, _ in bus.reports("querying")] == ["/api/calls/c-1/querying"] and not bus.reports("lost")
+    [(_, commit)] = bus.reports("commit")
+    assert commit["text"] == "查回来的答案" and commit["result"] == {"n": 2}
+    assert team.completed[0][1] == "查回来的答案"
+
+
+async def test_a_formal_result_is_reused_without_calling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with FakeBus() as bus:
+        bus.rulings = [{"decision": "reuse", "text": "已有的底稿", "result": {"m": 1}}]
+        team = FakeTeam(TASK)
+        harness = make(bus, tmp_path, monkeypatch, team=team)
+        await harness.start(context())
+        end = terminal(await run_turn(harness, HANDOFF))
+        await harness.stop()
+    assert end.kind is TurnEventKind.FINISHED and end.result.final_output == "已有的底稿"
+    assert bus.calls == [] and not bus.reports("commit")
+    assert team.completed[0][1] == "已有的底稿" and '"m": 1' in team.completed[0][2]
+
+
+async def test_a_task_off_the_graph_is_not_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with FakeBus() as bus:
+        bus.rulings = [{"decision": "reject", "reason": "not_in_graph", "message": "这项任务不在已确认的编排图上，不执行。"},
+                       {"decision": "reject", "reason": "stopped", "message": "你已停止这次任务。"}]
+        team = FakeTeam(TASK)
+        harness = make(bus, tmp_path, monkeypatch, team=team)
+        await harness.start(context())
+        first = terminal(await run_turn(harness, HANDOFF))
+        second = terminal(await run_turn(harness, HANDOFF))
+        await harness.stop()
+    assert first.kind is TurnEventKind.FAILED and first.result.error.code == "GRAPH_NOT_IN_GRAPH"
+    assert "编排图" in first.result.error.message
+    assert second.result.error.code == "GRAPH_STOPPED" and team.log == [("cancel", "task-1")]
+    assert bus.calls == [] and team.completed == []
+
+
+async def test_waiting_shows_one_line_per_reason(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with FakeBus() as bus:
+        wait = {"decision": "wait", "plan_id": "g1", "node_id": "n"}
+        bus.rulings = [{**wait, "reason": "upstream"}, {**wait, "reason": "upstream"}, {**wait, "reason": "paused"}]
+        bus.scripts = [run()]
+        team = FakeTeam(TASK)
+        harness = make(bus, tmp_path, monkeypatch, team=team)
+        await harness.start(context())
+        events = await run_turn(harness, HANDOFF)
+        await harness.stop()
+    assert terminal(events).kind is TurnEventKind.FINISHED
+    assert text_of(events, OutputChannel.ANSWER) == "等上游完成\n\n已暂停，等你继续\n\n收到：你好。"
+    assert len(bus.reports("claims")) == 4
+
+
+async def test_a_failed_check_puts_its_branch_on_the_board_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    branch = [{"task_id": "g1-revise-writer", "title": "修订", "content": "改", "assignee": "writer",
+               "depends_on": ["g1-check-numeric-checker"], "depended_by": ["g1-final-editor-in-chief"]}]
+    async with FakeBus() as bus:
+        bus.scripts = [run()]
+        bus.commit_reply = {"ok": True, "board": branch}
+        team = FakeTeam(TASK)
+        harness = make(bus, tmp_path, monkeypatch, team=team)
+        await harness.start(context())
+        assert terminal(await run_turn(harness, HANDOFF)).kind is TurnEventKind.FINISHED
+        await harness.stop()
+    assert team.log == [("add", ["g1-revise-writer"]), ("complete", "task-1")]
+
+
+async def test_nothing_runs_without_the_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with FakeBus() as bus:
+        bus.control_down = True
+        bus.scripts = [run()]
+        team = FakeTeam(TASK)
+        harness = make(bus, tmp_path, monkeypatch, team=team)
+        await harness.start(context())
+        end = terminal(await run_turn(harness, HANDOFF))
+        await harness.stop()
+    assert end.kind is TurnEventKind.FAILED and end.result.error.code == "CONTROL_UNAVAILABLE"
+    assert bus.calls == [] and team.completed == []
+

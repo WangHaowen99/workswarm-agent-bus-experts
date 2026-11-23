@@ -195,6 +195,16 @@ class ReportExpert(Role):
         self.toolbox: Toolbox = _SHARED["toolbox"]
         self.model: ChatModel = _SHARED["model"]
 
+    def model_name(self) -> str:
+        """The model behind this expert, for the caller's record (shown on the graph node)."""
+        model = _SHARED.get("model")
+        if model is not None:
+            return str(model.settings.model)
+        try:
+            return ModelSettings.load(self.config.get("model")).model
+        except Exception:  # noqa: BLE001 - no models.env: the record just lacks the model
+            return ""
+
     def _load_index(self) -> ReportIndex:
         index = ReportIndex.load(self.config.get("index"))
         index.warm()

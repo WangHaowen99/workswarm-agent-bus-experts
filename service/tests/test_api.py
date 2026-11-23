@@ -133,7 +133,8 @@ async def test_mcp_tools_and_cards(services, rdc, gateway, tmp_path):
     server = build_mcp(services)
     async with Client(server) as c:
         tools = {t.name: t for t in (await c.list_tools()).tools}
-        assert set(tools) == {"explore_team", "wait_team", "save_team", "check_team", "wait_check", "apply_check"}
+        assert set(tools) == {"explore_team", "wait_team", "save_team", "check_team", "wait_check", "apply_check",
+                              "start_plan"}
         assert tools["explore_team"].meta["ui"]["resourceUri"] == "ui://expert-bus/explore"
         assert tools["check_team"].meta["ui"]["resourceUri"] == "ui://expert-bus/readiness"
         assert tools["save_team"].meta["ui"]["visibility"] == ["model", "app"]
@@ -153,12 +154,49 @@ async def test_mcp_tools_and_cards(services, rdc, gateway, tmp_path):
         res = await c.call_tool("wait_team", {"run_id": run_id})
         roster = res.structured_content["roster"]
         assert ("分析", "finance-analyst") in {(r["station"], r["agent_id"]) for r in roster}
+        # the leader gets the graph id, not the tasks: nothing is spawned before the user confirms
+        plan_id = res.structured_content["plan_id"]
+        data = json.loads(res.content[0].text)
+        assert "spawn" not in data and "tasks" not in data and "start_plan" in data["next"]
+        early = await c.call_tool("start_plan", {"plan_id": plan_id})
+        assert early.is_error and "确认开工" in early.content[0].text
+        services.plans.confirm(plan_id)
+        started = json.loads((await c.call_tool("start_plan", {"plan_id": plan_id})).content[0].text)
+        assert all(t["task_id"].startswith(plan_id + "-") for t in started["tasks"])
+        assert {s["cli_agent"] for s in started["spawn"]} == {"agentbus"}
         team_id = (await c.call_tool("save_team", {"run_id": run_id, "name": "年报团"})).structured_content["team_id"]
         res = await c.call_tool("check_team", {"team": "年报团"})
         check_id = res.structured_content["check_id"]
         res = await c.call_tool("wait_check", {"check_id": check_id})
         assert res.structured_content["roster"] == roster
+        assert res.structured_content["plan_id"] not in (None, plan_id)
         assert (await c.call_tool("apply_check", {"check_id": check_id, "mode": "once"})).structured_content["ok"]
         missing = await c.call_tool("check_team", {"team": "不存在"})
         assert missing.is_error and "年报团" in missing.content[0].text
         assert services.teams.get(team_id)["name"] == "年报团"
+
+
+async def test_plan_endpoints(services, rdc, gateway, client):
+    seed_team_market(rdc)
+    gateway.answers = {"finance-analyst": "3658.6 8.9%", "fin-insight": "?"}
+    await services.registry.poll_once()
+    run_id = (await client.post("/api/explore", json={"goal": "年报"})).json()["run_id"]
+    await services.explore.wait(run_id, timeout=10)
+    view = (await client.get(f"/api/plans/source/{run_id}")).json()
+    pid = view["plan_id"]
+    assert view["state"] == "proposed" and view["rows"][0]["key"] == "data"
+    first = view["rows"][0]["nodes"][0]
+    task_id = f"{pid}-{first['id']}"
+    r = (await client.post("/api/claims", json={"task_id": task_id, "member": first["agent_id"], "wait_s": 0})).json()
+    assert r["decision"] == "reject" and r["reason"] == "unconfirmed"
+    assert (await client.post(f"/api/plans/{pid}/confirm")).json()["state"] == "confirmed"
+    r = (await client.post("/api/claims", json={"task_id": task_id, "member": first["agent_id"], "wait_s": 0})).json()
+    assert r["decision"] == "run"
+    assert (await client.post(f"/api/calls/{r['call_id']}/remote", json={"remote_task_id": "t1"})).json()["ok"]
+    out = (await client.post(f"/api/calls/{r['call_id']}/commit", json={"text": "底稿", "elapsed_s": 2})).json()
+    assert out["ok"] and out["board"] == []
+    r = (await client.post("/api/claims", json={"task_id": task_id, "member": first["agent_id"], "wait_s": 0})).json()
+    assert r["decision"] == "reuse" and r["text"] == "底稿"
+    assert (await client.post(f"/api/plans/{pid}/approve")).status_code == 409
+    assert (await client.post(f"/api/plans/{pid}/teleport")).status_code == 404
+    assert (await client.get(f"/api/plans/{pid}/report")).status_code == 404

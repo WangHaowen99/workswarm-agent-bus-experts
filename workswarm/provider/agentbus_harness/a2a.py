@@ -204,6 +204,43 @@ async def open_stream(
     raise AssertionError("unreachable")
 
 
+async def get_task(
+    http: httpx.AsyncClient, caller: Caller, tokens: TokenCache, agent_id: str, task_id: str
+) -> dict[str, Any]:
+    """JSON-RPC ``GetTask`` through the Gateway, which routes it to the instance that owns the task.
+
+    Returns the task (``{id, status, artifacts, ...}``) or raises ``GatewayError``; the expert host keeps
+    a task it was running when the caller went away, so a broken stream can still be read to its end."""
+    body = {"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "GetTask", "params": {"id": task_id}}
+    url = f"{caller.gateway_url}/a2a/agents/{agent_id}"
+    for refresh in (False, True):
+        headers = {"Authorization": "Bearer " + await tokens.get(http), "X-User-ID": caller.subject,
+                   "Content-Type": "application/json"}
+        try:
+            response = await http.post(url, json=body, headers=headers, timeout=15)
+        except httpx.HTTPError as exc:
+            raise GatewayError(f"Gateway unreachable: {type(exc).__name__}", code=type(exc).__name__,
+                               retryable=True) from exc
+        if response.status_code == 401 and not refresh:
+            tokens.invalidate()
+            continue
+        if response.status_code >= 400:
+            raise http_error(response.status_code, response.content)
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise GatewayError("GetTask answered without JSON", code="NOT_JSON", retryable=True) from exc
+        if isinstance(payload, dict) and "error" in payload:
+            raise rpc_error(payload["error"], http_status=response.status_code)
+        task = payload.get("result") if isinstance(payload, dict) else None
+        if isinstance(task, dict) and isinstance(task.get("task"), dict):
+            task = task["task"]
+        if not isinstance(task, dict):
+            raise GatewayError("GetTask returned no task", code="NO_TASK", retryable=True)
+        return task
+    raise AssertionError("unreachable")
+
+
 def _plain_error(raw: bytes) -> GatewayError:
     try:
         payload = json.loads(raw)

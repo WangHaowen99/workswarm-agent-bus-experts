@@ -149,6 +149,37 @@ class TeamLink:
         return Completion(True, status=settled.status if settled is not None else COMPLETED)
 
 
+    async def add_tasks(self, specs: list[dict[str, Any]]) -> list[str]:
+        """Put the missing tasks of a taken branch on the board in one atomic batch; returns the ids added.
+
+        Several members may report the same branch (two checks failing): tasks already on the board are
+        skipped, so the call is idempotent. ``depended_by`` makes existing tasks (the editor's) wait."""
+        missing = [s for s in specs if await self._get(str(s["task_id"])) is None]
+        if not missing:
+            return []
+        from openjiuwen.agent_teams.schema.task import TaskGraphSpec
+
+        batch = [
+            TaskGraphSpec(
+                title=str(s.get("title") or s["task_id"]),
+                content=str(s.get("content") or ""),
+                task_id=str(s["task_id"]),
+                depends_on=tuple(s.get("depends_on") or ()),
+                depended_by=tuple(s.get("depended_by") or ()),
+                assignee=str(s.get("assignee") or "") or None,
+            )
+            for s in missing
+        ]
+        with self._bound() as tasks:
+            result = await tasks.add_graph(batch)
+        if not result.ok:
+            raise RuntimeError(f"adding {[s['task_id'] for s in missing]} failed: {result.reason}")
+        return [str(s["task_id"]) for s in missing]
+
+    async def cancel(self, task_id: str) -> bool:
+        with self._bound() as tasks:
+            return await tasks.cancel(task_id) is not None
+
 def descriptor_json(env: Mapping[str, str]) -> str:
     return env.get(TEAM_JOIN_ENV) or os.environ.get(TEAM_JOIN_ENV, "")
 

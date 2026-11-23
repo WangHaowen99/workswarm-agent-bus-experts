@@ -1,19 +1,11 @@
-"""Turn a roster into what the team leader does next: who to spawn and the station tasks.
+"""Station wording shared by the graph (runs.py): task topics, ids and duties per station.
 
-wait_team / wait_check hand this to the leader so the six-station pipeline is
-the same every run, whatever the leader model would improvise:
-
-    查数 → 分析 (one task per analyst, in parallel) → 图表 → 写作 → 核验 (two, in parallel) → 主编
-
-``spawn`` maps onto spawn_teammate (member_name = agent_id, cli_agent = agentbus,
-contracts §6); ``tasks`` onto one create_task(tasks=[...]) call with assignee and
-depends_on, so the scheduler starts each task once its upstream is done.
+wait_team / wait_check return the graph id (the card shows the graph and the
+「确认开工」 button); start_plan, after the user confirmed, returns who to spawn
+and the unconditional tasks. Revisions and re-checks are never the leader's to
+create: the member that commits a failed check puts them on the board.
 """
 from __future__ import annotations
-
-from typing import Any
-
-from .catalog import STATIONS, Profile
 
 # Task topic per demo expert (task.png); other experts use their first skill name.
 TOPICS = {
@@ -40,49 +32,11 @@ DUTY = {
     "主编": "汇总各工位产出与两项核验结论，给出定稿意见和必须修改的问题清单。这是交给用户批准的终稿意见，团队不再返工。",
 }
 
-
-def _topic(agent_id: str, profile: Profile | None) -> str:
-    if agent_id in TOPICS:
-        return TOPICS[agent_id]
-    names = [t.get("name") for t in (profile.tasks if profile else []) if t.get("name")]
-    return names[0] if names else (profile.display_name if profile else agent_id)
-
-
-def build_plan(roster: list[dict[str, Any]], goal: str, profiles: dict[str, Profile]) -> dict[str, Any]:
-    """{spawn: [...], tasks: [...], say: str} for a roster of {station, agent_id, display_name}."""
-    by_station: dict[str, list[dict[str, Any]]] = {}
-    for r in roster:
-        by_station.setdefault(str(r.get("station") or ""), []).append(r)
-    order = [s for s in STATIONS if s in by_station] + [s for s in by_station if s not in STATIONS]
-    spawn, tasks = [], []
-    seen: set[str] = set()
-    upstream: list[str] = []
-    analyses: list[str] = []
-    for station in order:
-        ids: list[str] = []
-        # 写作 reads the analyses directly as well as the chart
-        needs = list(dict.fromkeys(analyses + upstream)) if station == "写作" else list(upstream)
-        for r in by_station[station]:
-            aid = str(r["agent_id"])
-            prof = profiles.get(aid)
-            name = str(r.get("display_name") or (prof.display_name if prof else aid))
-            if aid not in seen:
-                seen.add(aid)
-                duty = prof.description if prof and prof.description else DUTY.get(station, "")
-                spawn.append({"member_name": aid, "display_name": name, "cli_agent": "agentbus",
-                              "desc": f"{station}工位：{duty}".rstrip("：")})
-            task_id = f"{KEYS.get(station, 'st')}-{aid}"
-            ids.append(task_id)
-            tasks.append({"task_id": task_id, "title": f"{station}：{_topic(aid, prof)}", "assignee": aid,
-                          "depends_on": list(needs),
-                          "content": f"任务：{goal}\n本工位（{station}）：{DUTY.get(station, '完成本工位的工作。')}"})
-        if station == "分析":
-            analyses = ids
-        upstream = ids
-    return {"spawn": spawn, "tasks": tasks}
-
-
-NEXT = ("团队还没建就先调用 build_team（只调一次，等它返回）；再按 spawn 对每位专家调用 spawn_teammate（参数照抄，同一轮一起发出）；再调用一次 create_task(tasks=tasks)，"
-        "task_id、title、assignee、depends_on、content 照抄。然后只回复 say 这一句，结束本轮——调度器会按依赖开工。"
+WAIT_CONFIRM = ("编排图和「确认开工」按钮已显示在卡片里。现在不建团队、不拉成员、不建任务：只回复 say 这一句，然后结束本轮。"
+                "用户在卡片上点「确认开工」后，对话里会收到「确认开工」，那时调用 start_plan(plan_id)。")
+NEXT = ("团队还没建就先调用 build_team（只调一次，等它返回）；再按 spawn 对每位专家调用 spawn_teammate（参数照抄，同一轮一起发出）；"
+        "再调用一次 create_task(tasks=tasks)，task_id、title、assignee、depends_on、content 照抄。然后只回复 say 这一句，结束本轮——"
+        "调度器会按依赖开工，每一步开工前系统都会核对编排图，不在图上的任务不会执行。"
         "之后被唤醒时只写一行进展（如「资料专家 完成「查数」· 42 项指标」），不读成员的交付、不复核数字。"
-        "主编的任务完成就是终点：只回复「主编汇总完成，待你批准。」和一句主编意见，不再调用工具、不发起返工——返工由用户决定。")
+        "核验不通过时，修订和复核任务由系统自动加入任务板，不要自己建、改或催。"
+        "主编的任务完成就是终点：只回复「主编汇总完成，待你在卡片上批准。」和一句主编意见，不再调用工具。")

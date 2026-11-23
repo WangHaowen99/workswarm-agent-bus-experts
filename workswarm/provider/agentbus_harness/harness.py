@@ -51,9 +51,19 @@ from openjiuwen.harness_protocol import (
 from openjiuwen.harness_providers.base import PendingTurn, ProviderStartupError, SerializedTurnHarness, TurnTiming
 
 from . import inputs
-from .a2a import Caller, GatewayError, TokenCache, online_instances, open_stream, request_body, sse_frames
+from .a2a import (
+    Caller,
+    GatewayError,
+    TokenCache,
+    get_task,
+    online_instances,
+    open_stream,
+    request_body,
+    sse_frames,
+)
 from .config import AgentBusConfig
-from .mapping import PROVIDER, Attempt, json_safe
+from .control import Control, ControlError
+from .mapping import COMPLETED, PROVIDER, QUERY_LINE, TERMINAL_STATES, WAIT_LINES, Attempt, json_safe, notice
 from .team import Completion, TeamLink, TeamTask, descriptor_json, open_team
 
 logger = logging.getLogger(__name__)
@@ -78,6 +88,8 @@ class _Job:
     metadata: dict[str, Any]
     title: str
     session: str
+    call_id: str | None = None  # set when the expert-bus service ruled on this call (team tasks)
+    agent_id: str = ""  # the expert to call; a confirmed swap may differ from the member's own
 
 
 def _error(message: str, *, code: str, category: str, retryable: bool | None = None) -> TurnError:
@@ -101,6 +113,7 @@ class AgentBusHarness(SerializedTurnHarness):
         self.instance: str | None = None  # last instance that served this member
         self.machine: str | None = None
         self._outputs_dir: str | None = None  # team deliverables directory, from <team-context>
+        self._control: Control | None = None  # the expert-bus service's ruling on every team task
 
     # -- lifecycle -----------------------------------------------------------
 
@@ -135,6 +148,7 @@ class AgentBusHarness(SerializedTurnHarness):
         self._http = httpx.AsyncClient(
             trust_env=False, timeout=httpx.Timeout(30.0, connect=self._config.connect_timeout_s)
         )
+        self._control = Control(self._http, self._config.service_url) if self._config.service_url else None
         return f"agentbus-{self._agent_id}-{uuid.uuid4().hex[:8]}"
 
     async def _close_session(self) -> None:
@@ -147,6 +161,7 @@ class AgentBusHarness(SerializedTurnHarness):
         if activity is not None:  # let the last "idle" report out before the client closes
             with contextlib.suppress(BaseException):
                 await asyncio.wait_for(asyncio.shield(activity), 3)
+        self._control = None
         http, self._http = self._http, None
         if http is not None:
             await http.aclose()
@@ -185,30 +200,40 @@ class AgentBusHarness(SerializedTurnHarness):
         completions: list[dict[str, Any]] = []
         attempt: Attempt | None = None
         for index in itertools.count(1):
-            try:
-                job = await self._job(turn, index, signal, team, task)
-            except Exception as exc:  # noqa: BLE001
-                return self._team_failure(timing, text, exc)
-            if turn.abort_requested:
-                return self._aborted(turn, timing, text, attempt)
-            outcome = await self._call_expert(turn, job)
-            if outcome is None:
-                return self._aborted(turn, timing, text, self._last_attempt)
-            attempt, error = outcome
-            if error is not None:
+            if team is not None and task is not None:
+                # A team task runs only as the confirmed graph says (contracts §4.2).
+                outcome = await self._cancellable(self._governed(turn, index, team, task))
+                if outcome is None:
+                    return self._aborted(turn, timing, text, self._last_attempt)
+                attempt, turn_error = outcome
+                if turn_error is not None:
+                    return self._failed(timing, text, attempt, turn_error)
+                assert attempt is not None
+            else:
+                try:
+                    job = await self._job(turn, index, signal, team, task)
+                except Exception as exc:  # noqa: BLE001
+                    return self._team_failure(timing, text, exc)
                 if turn.abort_requested:
                     return self._aborted(turn, timing, text, attempt)
-                return self._failed(
-                    timing,
-                    text,
-                    attempt,
-                    _error(
-                        f"expert {self._agent_id}: {error.message}",
-                        code=error.code,
-                        category=error.category,
-                        retryable=error.retryable,
-                    ),
-                )
+                called = await self._call_expert(turn, job)
+                if called is None:
+                    return self._aborted(turn, timing, text, self._last_attempt)
+                attempt, error, job = called
+                if error is not None:
+                    if turn.abort_requested:
+                        return self._aborted(turn, timing, text, attempt)
+                    return self._failed(
+                        timing,
+                        text,
+                        attempt,
+                        _error(
+                            f"expert {self._agent_id}: {error.message}",
+                            code=error.code,
+                            category=error.category,
+                            retryable=error.retryable,
+                        ),
+                    )
             snapshot = attempt.snapshot()
             if snapshot is not None:
                 await self._emit(snapshot.payload, turn=turn)
@@ -235,6 +260,107 @@ class AgentBusHarness(SerializedTurnHarness):
             attempt=attempt,
             completion=completions[0] if len(completions) == 1 else (completions or None),
         )
+
+    async def _cancellable(self, coro: Any) -> Any:
+        """Run ``coro`` as the call an abort cancels; ``None`` when it was cancelled."""
+        call = asyncio.create_task(coro, name="agentbus_expert_call")
+        self._call = call
+        try:
+            await asyncio.wait({call})
+        except asyncio.CancelledError:
+            call.cancel()
+            raise
+        finally:
+            self._call = None
+        return None if call.cancelled() else call.result()
+
+    async def _governed(
+        self, turn: PendingTurn, index: int, team: TeamLink, task: TeamTask
+    ) -> tuple[Attempt | None, TurnError | None]:
+        """Ask the service, then run / reuse / query as it rules; commit the answer and add a taken branch."""
+        control = self._control
+        if control is None:
+            return None, _error("expert-bus service is not configured", code="CONTROL_MISSING", category="config")
+        scope = turn.turn_id if index == 1 else f"{turn.turn_id}.{index}"
+        try:
+            decision = await self._ruling(turn, scope, team, task)
+            while True:
+                kind = decision.get("decision")
+                if kind == "reject":
+                    reason = str(decision.get("reason") or "rejected")
+                    if reason == "stopped":
+                        with contextlib.suppress(Exception):
+                            await team.cancel(task.task_id)
+                    message = str(decision.get("message") or reason)
+                    return None, _error(message, code="GRAPH_" + reason.upper(), category="config", retryable=False)
+                if kind == "stop":
+                    message = str(decision.get("message") or "result unknown")
+                    return None, _error(message, code="REMOTE_UNKNOWN", category="provider_error", retryable=False)
+                if kind == "reuse":
+                    attempt = Attempt(turn_id=scope)
+                    attempt.final_text = str(decision.get("text") or "")
+                    attempt.result = decision.get("result") if isinstance(decision.get("result"), dict) else None
+                    attempt.state = COMPLETED
+                    return attempt, None
+                if kind not in ("run", "query"):
+                    return None, _error(f"unexpected ruling {kind!r}", code="CONTROL_INVALID", category="config")
+                job = _Job(
+                    scope=scope,
+                    brief=str(decision.get("brief") or ""),
+                    metadata={k: v for k, v in {
+                        "session": self._context.host_session_id if self._context else "",
+                        "team": team.team_name, "member": team.member_name, "task_id": task.task_id}.items() if v},
+                    title=task.title[:60],
+                    session=team.session_id,
+                    call_id=str(decision["call_id"]),
+                    agent_id=str(decision.get("agent_id") or self._agent_id),
+                )
+                started = time.monotonic()
+                query = decision if kind == "query" else None
+                attempt, error, job = await self._run_expert(turn, job, query=query)
+                if error is not None:
+                    if turn.abort_requested:
+                        raise asyncio.CancelledError
+                    return attempt, _error(
+                        f"expert {job.agent_id}: {error.message}",
+                        code=error.code,
+                        category=error.category,
+                        retryable=error.retryable,
+                    )
+                committed = await control.commit(
+                    job.call_id or "",
+                    text=attempt.text,
+                    result=attempt.result,
+                    instance=attempt.instance,
+                    machine=attempt.machine,
+                    model=attempt.model,
+                    elapsed_s=time.monotonic() - started,
+                )
+                if committed.get("duplicate"):
+                    # another call's answer is already the formal one
+                    attempt.final_text = str(committed.get("text") or "")
+                    attempt.result = committed.get("result") if isinstance(committed.get("result"), dict) else None
+                board = committed.get("board") or []
+                if board:
+                    added = await team.add_tasks(board)
+                    if added:
+                        logger.info("agentbus %s: branch tasks added %s", self._agent_id, added)
+                return attempt, None
+        except ControlError as exc:
+            return None, _error(str(exc), code="CONTROL_UNAVAILABLE", category="server_unavailable", retryable=True)
+
+    async def _ruling(self, turn: PendingTurn, scope: str, team: TeamLink, task: TeamTask) -> dict[str, Any]:
+        """The service's ruling on this task, waiting (with one line per reason) while it says wait."""
+        assert self._control is not None
+        shown: set[str] = set()
+        while True:
+            decision = await self._control.claim(task.task_id, team.member_name)
+            if decision.get("decision") != "wait":
+                return decision
+            reason = str(decision.get("reason") or "")
+            if reason not in shown and reason in WAIT_LINES:
+                shown.add(reason)
+                await self._emit(notice(f"{scope}:wait-{reason}", WAIT_LINES[reason]).payload, turn=turn)
 
     async def _job(
         self, turn: PendingTurn, index: int, signal: inputs.Signal, team: TeamLink | None, task: TeamTask | None
@@ -308,43 +434,111 @@ class AgentBusHarness(SerializedTurnHarness):
             _error(f"team board unavailable: {type(exc).__name__}: {exc}", code="TEAM_UNAVAILABLE", category="config"),
         )
 
-    async def _call_expert(self, turn: PendingTurn, job: _Job) -> tuple[Attempt, GatewayError | None] | None:
+    async def _call_expert(
+        self, turn: PendingTurn, job: _Job
+    ) -> tuple[Attempt, GatewayError | None, _Job] | None:
         """Run the call in its own task so an abort can stop it; ``None`` when it was stopped."""
-        call = asyncio.create_task(self._run_expert(turn, job), name="agentbus_expert_call")
-        self._call = call
-        try:
-            await asyncio.wait({call})
-        except asyncio.CancelledError:
-            call.cancel()
-            raise
-        finally:
-            self._call = None
-        return None if call.cancelled() else call.result()
+        return await self._cancellable(self._run_expert(turn, job))
 
-    async def _run_expert(self, turn: PendingTurn, job: _Job) -> tuple[Attempt, GatewayError | None]:
+    async def _run_expert(
+        self, turn: PendingTurn, job: _Job, query: dict[str, Any] | None = None
+    ) -> tuple[Attempt, GatewayError | None, _Job]:
+        """Call the expert; on a broken call either fail over (no ruling) or do what the service rules.
+
+        Under a ruling (``job.call_id``) a call that produced a remote task is queried, never resent while
+        its instance is alive; one that cannot still answer (never started, instance gone, ended without an
+        answer) is reported as lost and the service hands out the next attempt."""
         attempt = Attempt(turn_id=job.scope)
+        if query is not None:
+            attempt.remote_task_id = str(query.get("remote_task_id") or "") or None
+            attempt.instance = str(query.get("instance") or "") or None
         while True:
             self._last_attempt = attempt
             try:
-                error = await self._attempt(turn, attempt, job)
+                if query is not None and attempt.remote_task_id:
+                    error = GatewayError("asked to query", code="QUERY", retryable=True)
+                else:
+                    error = await self._attempt(turn, attempt, job)
             finally:
                 if attempt.instance:
                     self.instance, self.machine = attempt.instance, attempt.machine
                     self._report_activity(attempt.instance, busy=False, job=job)
-            if error is None or not error.retryable or attempt.number > 1 or turn.abort_requested:
-                return attempt, error
+            query = None
+            if error is None:
+                return attempt, None, job
+            if job.call_id is None:
+                if not error.retryable or attempt.number > 1 or turn.abort_requested:
+                    return attempt, error, job
+                old = attempt.instance
+                await self._failover_notice(turn, old, error)
+                await self._await_failover(old)
+                attempt = Attempt(turn_id=job.scope, number=attempt.number + 1, replaces=old)
+                continue
+            assert self._control is not None
+            if attempt.remote_task_id:
+                queried, reason = await self._query(turn, attempt, job)
+                if queried is None:
+                    return attempt, None, job
+                # a gone instance cannot answer any more: the stream error stands and a new attempt is safe
+                retryable = True if reason == "instance_gone" else queried.retryable
+                error = error if reason == "instance_gone" else queried
+            else:
+                reason, retryable = "not_started", error.retryable
+            decision = await self._control.lost(job.call_id, reason)
+            if decision.get("decision") != "run" or not retryable or attempt.number > 1 or turn.abort_requested:
+                if decision.get("decision") == "stop":
+                    error = GatewayError(str(decision.get("message") or error.message), code="REMOTE_UNKNOWN",
+                                         retryable=False, category="provider_error")
+                return attempt, error, job
             old = attempt.instance
-            await self._emit(
-                ProviderEvent(
-                    provider=PROVIDER,
-                    event_type="failover.wait",
-                    schema_version="1",
-                    payload=json_safe({"instance": old, "code": error.code}),
-                ),
-                turn=turn,
-            )
-            await self._await_failover(old)
+            await self._failover_notice(turn, old, error)
+            await self._await_failover(old, agent_id=job.agent_id)
+            job = _Job(scope=job.scope, brief=str(decision.get("brief") or job.brief), metadata=job.metadata,
+                       title=job.title, session=job.session, call_id=str(decision["call_id"]),
+                       agent_id=str(decision.get("agent_id") or job.agent_id))
             attempt = Attempt(turn_id=job.scope, number=attempt.number + 1, replaces=old)
+
+    async def _failover_notice(self, turn: PendingTurn, old: str | None, error: GatewayError) -> None:
+        await self._emit(
+            ProviderEvent(
+                provider=PROVIDER,
+                event_type="failover.wait",
+                schema_version="1",
+                payload=json_safe({"instance": old, "code": error.code}),
+            ),
+            turn=turn,
+        )
+
+    async def _query(self, turn: PendingTurn, attempt: Attempt, job: _Job) -> tuple[GatewayError | None, str]:
+        """Read the remote task to its end (GetTask through the Gateway) instead of sending it again.
+
+        Returns ``(None, "")`` with the answer in ``attempt``, else the error and why the call is lost:
+        ``remote_failed`` (it ended without an answer), ``instance_gone`` (its instance left the registry)
+        or ``unknown`` (still alive but silent until ``query_timeout_s``: nothing is resent)."""
+        assert self._http is not None and self._caller is not None and self._tokens is not None
+        assert self._control is not None and job.call_id and attempt.remote_task_id
+        with contextlib.suppress(ControlError):
+            await self._control.querying(job.call_id)
+        await self._emit(notice(f"{job.scope}:query{attempt.number}", QUERY_LINE).payload, turn=turn)
+        deadline = time.monotonic() + self._config.query_timeout_s
+        last: GatewayError = GatewayError("no answer yet", code="REMOTE_UNKNOWN", retryable=False)
+        while time.monotonic() < deadline:
+            try:
+                task = await get_task(self._http, self._caller, self._tokens, job.agent_id, attempt.remote_task_id)
+            except GatewayError as exc:
+                last = exc
+                online = await online_instances(self._http, self._caller, self._config.service_url, job.agent_id)
+                if online is not None and (not attempt.instance or attempt.instance not in online):
+                    return exc, "instance_gone"
+            else:
+                attempt.error = None
+                attempt.consume({"result": {"task": task}})
+                if attempt.state == COMPLETED:
+                    return None, ""
+                if attempt.state in TERMINAL_STATES:
+                    return attempt.failure() or last, "remote_failed"
+            await asyncio.sleep(min(self._config.probe_interval_s, max(0.0, deadline - time.monotonic())))
+        return GatewayError(f"query timed out: {last.message}", code="REMOTE_UNKNOWN", retryable=False), "unknown"
 
     async def _attempt(self, turn: PendingTurn, attempt: Attempt, job: _Job) -> GatewayError | None:
         assert self._http is not None and self._caller is not None and self._tokens is not None
@@ -354,7 +548,7 @@ class AgentBusHarness(SerializedTurnHarness):
                 self._http,
                 self._caller,
                 self._tokens,
-                self._agent_id,
+                job.agent_id or self._agent_id,
                 request_body(job.brief, job.metadata),
                 timeout=timeout,
             )
@@ -362,6 +556,7 @@ class AgentBusHarness(SerializedTurnHarness):
             return exc
         except httpx.HTTPError as exc:
             return GatewayError(f"Gateway unreachable: {type(exc).__name__}", code=type(exc).__name__, retryable=True)
+        reported: tuple[str | None, str | None] = (None, None)
         try:
             async for frame in sse_frames(response):
                 known = attempt.instance
@@ -369,6 +564,13 @@ class AgentBusHarness(SerializedTurnHarness):
                     await self._emit(mapped.payload, turn=turn, item_id=mapped.item_id)
                 if attempt.instance and attempt.instance != known:
                     self._report_activity(attempt.instance, busy=True, job=job)
+                if job.call_id and attempt.remote_task_id and (attempt.remote_task_id, attempt.instance) != reported:
+                    # the service must know the remote task before anything can break: it is what gets queried
+                    reported = (attempt.remote_task_id, attempt.instance)
+                    with contextlib.suppress(ControlError):
+                        assert self._control is not None
+                        await self._control.remote(job.call_id, attempt.remote_task_id, attempt.instance,
+                                                   attempt.machine)
                 if attempt.done:
                     break
         except (httpx.HTTPError, httpx.StreamError) as exc:
@@ -409,7 +611,7 @@ class AgentBusHarness(SerializedTurnHarness):
 
         self._activity = asyncio.create_task(post(), name="agentbus_activity")
 
-    async def _await_failover(self, old: str | None) -> None:
+    async def _await_failover(self, old: str | None, agent_id: str = "") -> None:
         """Wait until the Gateway can route elsewhere, at most ``failover_wait_s``.
 
         Ready when an instance is online and the failed one is gone from the
@@ -420,7 +622,9 @@ class AgentBusHarness(SerializedTurnHarness):
         deadline = time.monotonic() + self._config.failover_wait_s
         first: set[str] | None = None
         while deadline - time.monotonic() > 0:
-            online = await online_instances(self._http, self._caller, self._config.service_url, self._agent_id)
+            online = await online_instances(
+                self._http, self._caller, self._config.service_url, agent_id or self._agent_id
+            )
             if online is not None:
                 first = online if first is None else first
                 if online and (old not in online if old else (not first or online != first)):

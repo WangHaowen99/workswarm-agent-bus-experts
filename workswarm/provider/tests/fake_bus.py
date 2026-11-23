@@ -90,6 +90,15 @@ class FakeBus:
         self.held = asyncio.Event()
         self.url = ""
         self._server: asyncio.AbstractServer | None = None
+        # expert-bus service rulings (contracts §4.2): scripted claim answers, then "run" with a fresh call id
+        self.rulings: list[dict[str, Any]] = []
+        self.control: list[tuple[str, dict[str, Any]]] = []  # (path, body) of every claim / call report
+        self.commit_reply: dict[str, Any] = {"ok": True, "board": []}
+        self.control_down = False
+        self._calls = 0
+        # GetTask answers, in order; the last one sticks. Default: the Gateway cannot find the owner.
+        self.get_tasks: list[tuple[int, dict[str, Any]]] = []
+        self.get_task_calls: list[dict[str, Any]] = []
 
     async def __aenter__(self) -> FakeBus:
         self._server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
@@ -160,11 +169,45 @@ class FakeBus:
             instances = [{"instance_id": i.rstrip("!"), "online": not i.endswith("!")} for i in ids]
             await self._json(writer, 200, {"online": sum(x["online"] for x in instances), "instances": instances})
             return
+        if path.startswith("/api/claims") or path.startswith("/api/calls/"):
+            await self._control(path, json.loads(body or b"{}"), writer)
+            return
+        if path.startswith("/a2a/agents/") and json.loads(body or b"{}").get("method") == "GetTask":
+            self.get_task_calls.append({"path": path, "body": json.loads(body)})
+            code, payload = (self.get_tasks[0] if len(self.get_tasks) == 1 else self.get_tasks.pop(0)) if self.get_tasks \
+                else (200, {"jsonrpc": "2.0", "id": "1", "error": {"code": -32001, "message": "cannot establish the owner of task rt-1"}})
+            await self._json(writer, code, payload)
+            return
         if path.startswith("/a2a/agents/"):
             self.calls.append({"path": path, "headers": headers, "body": json.loads(body or b"{}")})
             await self._stream(self.scripts.pop(0), reader, writer)
             return
         await self._json(writer, 404, {"error": "not found"})
+
+    def ruling(self, **extra: Any) -> dict[str, Any]:
+        self._calls += 1
+        return {"decision": "run", "call_id": f"c-{self._calls}", "attempt": self._calls,
+                "brief": f"# 应收账款分析\n\n（服务给的说明 {self._calls}）", **extra}
+
+    async def _control(self, path: str, body: dict[str, Any], writer: asyncio.StreamWriter) -> None:
+        if self.control_down:
+            await self._json(writer, 503, {"detail": "down"})
+            return
+        self.control.append((path, body))
+        if path == "/api/claims":
+            await self._json(writer, 200, self.rulings.pop(0) if self.rulings else self.ruling())
+        elif path.endswith("/commit"):
+            await self._json(writer, 200, self.commit_reply)
+        elif path.endswith("/lost"):
+            if body.get("reason") == "unknown":
+                await self._json(writer, 200, {"decision": "stop", "reason": "unknown", "message": "结果不明，不重发。"})
+            else:
+                await self._json(writer, 200, self.ruling())
+        else:
+            await self._json(writer, 200, {"ok": True})
+
+    def reports(self, kind: str) -> list[tuple[str, dict[str, Any]]]:
+        return [(p, b) for p, b in self.control if p.endswith("/" + kind) or (kind == "claims" and p == "/api/claims")]
 
     async def _stream(
         self, script: list[tuple[Any, ...]], reader: asyncio.StreamReader, writer: asyncio.StreamWriter

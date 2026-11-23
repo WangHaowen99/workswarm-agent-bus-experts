@@ -42,8 +42,9 @@ ENV_FALLBACKS = {
     "service_url": "SERVICE_URL",
     "failover_wait_s": "FAILOVER_WAIT_S",
     "read_idle_timeout_s": "READ_IDLE_TIMEOUT_S",
+    "query_timeout_s": "QUERY_TIMEOUT_S",
 }
-FLOAT_FIELDS = ("failover_wait_s", "probe_interval_s", "connect_timeout_s", "read_idle_timeout_s")
+FLOAT_FIELDS = ("failover_wait_s", "probe_interval_s", "connect_timeout_s", "read_idle_timeout_s", "query_timeout_s")
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,8 @@ class AgentBusConfig:
     connect_timeout_s: float = 10.0
     # No SSE line for this long counts as a broken stream.
     read_idle_timeout_s: float = 300.0
+    # A broken stream whose expert is still online is queried (GetTask) this long before it counts as unknown.
+    query_timeout_s: float = 300.0
     env: Mapping[str, str] = field(default_factory=dict, repr=False, compare=False)
 
     def getenv(self, name: str) -> str:

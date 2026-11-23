@@ -18,7 +18,8 @@ from mcp.server.mcpserver.resources import Resource
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import CallToolResult, TextContent, ToolAnnotations
 
-from .plan import NEXT, build_plan
+from .plan import NEXT, WAIT_CONFIRM
+from .runs import PlanError
 
 if TYPE_CHECKING:
     from .app import Services
@@ -103,10 +104,11 @@ def build_mcp(s: "Services") -> MCPServer:
         if not roster:
             data["next"] = "没有在线专家可用：先在专家管理页启动专家，再重新 explore_team。"
         else:
-            data.update(build_plan(roster, run.goal, s.registry.agents))
-            data["say"] = f"{len(data['spawn'])} 位在线专家已加入，按六个工位推进。"
-            data["next"] = NEXT
-        return _result(data, structured={"run_id": run_id, "state": run.state, "roster": roster})
+            data["plan_id"] = s.plan_for(run_id)["plan_id"]
+            data["say"] = "编排图已出，确认后开工。"
+            data["next"] = WAIT_CONFIRM
+        return _result(data, structured={"run_id": run_id, "state": run.state, "roster": roster,
+                                         "plan_id": data.get("plan_id")})
 
     async def save_team(run_id: str, name: str, description: str = "") -> CallToolResult:
         try:
@@ -136,13 +138,22 @@ def build_mcp(s: "Services") -> MCPServer:
                    for m in check.members if m.status != "ready"]
         data: dict[str, Any] = {"check_id": check_id, "state": check.state, "roster": roster, "changes": changes}
         if roster:
-            team = s.teams.get(check.team_id) or {}
-            data.update(build_plan(roster, check.goal or str(team.get("description") or ""), s.registry.agents))
-            data["say"] = "全员就绪，按六个工位开始执行。"
-            data["next"] = NEXT
+            data["plan_id"] = s.plan_for(check_id)["plan_id"]
+            data["say"] = "全员就绪，编排图已出，确认后开工。"
+            data["next"] = WAIT_CONFIRM
             if s.checks.pending_decision(check):
                 data["next"] += "有成员被替补：本次按 roster 组队，是否写回专家团由用户在卡片上选，不用你处理。"
-        return _result(data, structured={"check_id": check_id, "state": check.state, "roster": roster})
+        return _result(data, structured={"check_id": check_id, "state": check.state, "roster": roster,
+                                         "plan_id": data.get("plan_id")})
+
+    async def start_plan(plan_id: str) -> CallToolResult:
+        try:
+            data = s.plans.start_tasks(plan_id)
+        except PlanError as exc:
+            return _fail(str(exc))
+        data["say"] = f"已确认开工，{len(data['spawn'])} 位专家按编排图推进。"
+        data["next"] = NEXT
+        return _result(data, structured={"plan_id": plan_id, "tasks": len(data["tasks"])})
 
     async def apply_check(check_id: str, mode: str) -> CallToolResult:
         try:
@@ -182,6 +193,9 @@ def build_mcp(s: "Services") -> MCPServer:
                     description="把探索结果保存为专家团（卡片上的「保存为专家团」按钮调用）。")
     server.add_tool(wait_check, name="wait_check", annotations=ro,
                     description="阻塞到就绪检查结束，返回本次名单 roster 和变化（离线、替补、卡片变化）。")
+    server.add_tool(start_plan, name="start_plan", annotations=ro,
+                    description="用户在卡片上点了「确认开工」（对话里会收到「确认开工」）后调用：返回要拉入的成员 spawn 和"
+                                "要建的任务 tasks。用户没确认时返回错误，这时只回复一句「确认后开工」并结束本轮。")
     server.add_tool(apply_check, name="apply_check", meta=BUTTON,
                     description="就绪检查有替补时：mode=once 仅本次使用替补，mode=update 写回专家团（卡片按钮调用）。")
     return server
