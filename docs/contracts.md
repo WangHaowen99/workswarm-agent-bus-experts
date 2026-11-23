@@ -36,6 +36,7 @@
 | citation-checker | 引用核验员 | 核验 | Team-5 |
 | editor-in-chief | 主编 | 主编 | Team-4 |
 | disclosure-officer | 披露专家 | 披露（不在六工位内） | Team-2 |
+| customer-data | 客户资料专家（数据管理部发布；按调用者的数据范围查对公客户台账，见第 8 节） | 查数 | Team-2 |
 
 头像名对应 WorkSwarm 前端 `src/assets/Team-*.svg`，取值等于 WorkSwarm 团队区按 member_name 算出的头像（`Team-{2 + h % 5}`，h 为把 `-` 换成 `_` 后的 `h = h*33 + c` 哈希，见 `utils/teamMemberAvatar.ts`）：团队区不读卡片里的头像，两处一致飞入时才不换脸。工位顺序：查数 → 分析 → 图表 → 写作 → 核验 → 主编。
 
@@ -121,3 +122,12 @@ JSON，UTF-8。时间用 ISO8601 + 毫秒，持续时间用秒（float）。
 - 原生专家团：每个保存的团同步成 agent_group 包 `eb-<团 id>`（插件经 Agent Server 的 `agent_groups.import_local / uninstall`，启动时和 `team.saved` / `team.deleted` 时；WS 方法 `plugin.expert_bus.sync_groups` 手动重同步）。包里只有 `leader` 模板，AGENT.md 写明先 `check_team(team=<团 id>)`。成员不做模板：这个 WorkSwarm 绑定专家团时会在 `build_team` 把成员模板预建成名册（调度模式下也一样），成员会先于就绪检查出现、离线的换不掉，而且多数按本地模型成员启动而不是 agentbus。`native_groups.build(with_members=True)` 仍能生成成员模板（`runtime = {provider_name: agentbus, config.env.EXPERT_AGENT_ID: <agent_id>}`），留给不预建成员的宿主。
 - 负责人第一轮只看得到身份段和工具列表（团队准则随 `build_team` 的结果才到），所以服务把已保存的专家团（名称、团 id、`eb-` 包名、描述）写进 `check_team` 的说明，`explore_team` 的说明写明「只有没有合适的已保存专家团时才调用」；保存、更新、删除专家团时即时刷新。
 - 插件页的「使用该专家团 / 重新探索」在宿主里开新的集群模式会话：派发宿主事件 `jiuwen:new-conversation {mode:"team", skillName:"expert-team", suffixText}`（输入框里是技能 chip 加请求文字，用户补全后发送）。
+
+## 8. 调用者身份（同一位专家，不同的人用）
+
+- **谁在用**：调用 Gateway 时 `Authorization` 必须是**用户本人**的登录令牌，`X-User-ID` 是令牌主体（`sub`）。RDC 向身份提供方（Keycloak）核验令牌，主体和 `X-User-ID` 不一致就拒绝（`AUTH_INVALID`），所以服务账号不能替别人声明身份。
+- **能不能用**：RDC 按用户在 Agent Bus 上的角色判定能否调用目标专家（角色 → 专家，`busctl users` 按 `bus/demo_users.json` 设置）。没有角色的用户在 Gateway 被拦下（`CALLER_NOT_AUTHORIZED`，阶段 `USER_ADMISSION`），请求到不了专家。RDC 只接受给已登记的专家授权：专家先上线，再跑 `busctl users`。
+- **Gateway 转给专家的头**：`x-user-id`、`x-origin-authorization`（`Bearer <用户本人令牌>`）、`x-trusted-context`（base64url JSON + `.none`，Agent Bus 0.1.3 **不签名**）。专家不直接信这三个头：专家端口可以绕过 Gateway 访问，上下文也没有签名。
+- **专家核验**（`experts/expertbus_expert/caller.py`）：声明 `requires_caller` 的角色，宿主在开工前拿转来的头调 RDC `POST /v2/authorization/invocations:check`（`targetAgentIds=[自己]`，不需要专家自己的凭据），得到核验过的 `userId`、用户角色和准入结果；缺头、核验不过、不准入、RDC 不可达一律拒绝任务（`TASK_STATE_REJECTED`，文本以错误码开头，不含 `BUSY`，成员插件不会重试）。登录名取自这枚已核验令牌的 `preferred_username`。
+- **数据范围归专家**：给多少数据是专家所属部门的业务规则，写在专家自己的数据里（`experts/data/customers.json` 的 `scopes`：`risk-manager` 全分行，`customer-manager` 本人管户，其余角色看不到任何行）。不在范围内的行在拼答案之前就被去掉；问到范围外的指定客户，只回「查不到或不在你的数据范围内」，不透露客户是否存在。
+- **验证**：`bus/smoke_identity.py` 在真实总线上跑 8 种情况（三个用户经 Gateway、服务账号冒充、服务账号自身、三种绕过 Gateway 直连专家）。

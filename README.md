@@ -60,6 +60,17 @@ cd .. && .venv/bin/python bus/busctl.py grant demo-expert      # 先登记，后
 .venv/bin/python bus/smoke_stream.py demo-expert "你好"
 ```
 
+## 同一位专家，不同的人用（调用者身份）
+
+```bash
+cd experts && ../.venv/bin/python -m expertbus_expert.host --role customer-data --port 19140 \
+  --bus ../.local/bus/expert.json --advertise-host host.docker.internal --machine mac-local &
+cd .. && .venv/bin/python bus/busctl.py users        # 演示用户（王敏、李强、实习生）、角色和授权；专家上线后再跑
+.venv/bin/python bus/smoke_identity.py               # 同一个问题：王敏 3 户、李强 12 户、实习生被拦，冒充和绕过都被拒
+```
+
+演示用户用 Keycloak 的密码模式登录（只为演示），密码在 `.local/bus/users.json`；`busctl.py token <用户名>` 打印一枚新令牌。规则见 `docs/contracts.md` 第 8 节。
+
 ## 接入 WorkSwarm（源码运行）
 
 ```bash

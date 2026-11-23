@@ -1,0 +1,38 @@
+{
+  "_note": "虚构的演示数据：一个分行的对公客户台账，归数据管理部维护。客户名、人员、金额均为虚构。",
+  "branch": "城南分行",
+  "as_of": "2026-10-31",
+  "staff": {
+    "wangmin": {"name": "王敏", "title": "客户经理", "sub_branch": "城南支行"},
+    "zhaolei": {"name": "赵磊", "title": "客户经理", "sub_branch": "河西支行"},
+    "sunli": {"name": "孙丽", "title": "客户经理", "sub_branch": "江北支行"},
+    "liqiang": {"name": "李强", "title": "风险经理", "sub_branch": ""},
+    "intern": {"name": "实习生", "title": "实习生", "sub_branch": "城南支行"}
+  },
+  "scopes": {
+    "risk-manager": {"scope": "branch", "label": "全分行"},
+    "customer-manager": {"scope": "own", "label": "本人管户"}
+  },
+  "customers": [
+    {"name": "A 公司", "sub_branch": "城南支行", "manager": "wangmin", "industry": "精密制造", "loan": 3200, "overdue_days": 47, "category": "关注"},
+    {"name": "B 公司", "sub_branch": "城南支行", "manager": "wangmin", "industry": "商贸流通", "loan": 860, "overdue_days": 12, "category": "关注"},
+    {"name": "C 公司", "sub_branch": "城南支行", "manager": "wangmin", "industry": "建筑安装", "loan": 1450, "overdue_days": 95, "category": "次级"},
+    {"name": "D 公司", "sub_branch": "城南支行", "manager": "wangmin", "industry": "食品加工", "loan": 2100, "overdue_days": 0, "category": "正常"},
+    {"name": "E 公司", "sub_branch": "城南支行", "manager": "wangmin", "industry": "物流运输", "loan": 640, "overdue_days": 0, "category": "正常"},
+    {"name": "F 公司", "sub_branch": "城南支行", "manager": "wangmin", "industry": "医药流通", "loan": 1780, "overdue_days": 0, "category": "正常"},
+    {"name": "G 公司", "sub_branch": "河西支行", "manager": "zhaolei", "industry": "纺织服装", "loan": 920, "overdue_days": 33, "category": "关注"},
+    {"name": "H 公司", "sub_branch": "河西支行", "manager": "zhaolei", "industry": "汽车零部件", "loan": 4100, "overdue_days": 61, "category": "关注"},
+    {"name": "I 公司", "sub_branch": "河西支行", "manager": "zhaolei", "industry": "批发零售", "loan": 380, "overdue_days": 128, "category": "可疑"},
+    {"name": "J 公司", "sub_branch": "河西支行", "manager": "zhaolei", "industry": "电子元件", "loan": 2650, "overdue_days": 8, "category": "关注"},
+    {"name": "K 公司", "sub_branch": "河西支行", "manager": "zhaolei", "industry": "包装印刷", "loan": 510, "overdue_days": 0, "category": "正常"},
+    {"name": "L 公司", "sub_branch": "河西支行", "manager": "zhaolei", "industry": "环保工程", "loan": 1330, "overdue_days": 0, "category": "正常"},
+    {"name": "M 公司", "sub_branch": "河西支行", "manager": "zhaolei", "industry": "家具制造", "loan": 760, "overdue_days": 0, "category": "正常"},
+    {"name": "N 公司", "sub_branch": "江北支行", "manager": "sunli", "industry": "化工原料", "loan": 2980, "overdue_days": 22, "category": "关注"},
+    {"name": "O 公司", "sub_branch": "江北支行", "manager": "sunli", "industry": "农副产品", "loan": 450, "overdue_days": 74, "category": "关注"},
+    {"name": "P 公司", "sub_branch": "江北支行", "manager": "sunli", "industry": "钢结构", "loan": 3570, "overdue_days": 103, "category": "次级"},
+    {"name": "Q 公司", "sub_branch": "江北支行", "manager": "sunli", "industry": "餐饮连锁", "loan": 290, "overdue_days": 15, "category": "关注"},
+    {"name": "R 公司", "sub_branch": "江北支行", "manager": "sunli", "industry": "新能源设备", "loan": 5200, "overdue_days": 186, "category": "可疑"},
+    {"name": "S 公司", "sub_branch": "江北支行", "manager": "sunli", "industry": "文化传媒", "loan": 680, "overdue_days": 0, "category": "正常"},
+    {"name": "T 公司", "sub_branch": "江北支行", "manager": "sunli", "industry": "仓储服务", "loan": 1120, "overdue_days": 0, "category": "正常"}
+  ]
+}
