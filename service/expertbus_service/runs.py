@@ -626,7 +626,8 @@ class Plans:
         online = None
         if n["member"] != USER:
             online = (self.registry.expert(n["agent_id"]) or {}).get("online", 0)
-        v: dict[str, Any] = {"id": n["id"], "agent_id": n["agent_id"], "display_name": n["display_name"],
+        v: dict[str, Any] = {"id": n["id"], "member": n["member"], "agent_id": n["agent_id"],
+                             "display_name": n["display_name"],
                              "avatar": n["avatar"], "state": n["state"], "active": n["active"],
                              "issues": n.get("issues"), "online": online, "replacement": n.get("replacement"),
                              "inputs": n["depends_on"], "title": n["title"]}

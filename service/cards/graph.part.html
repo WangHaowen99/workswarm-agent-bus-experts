@@ -1,34 +1,42 @@
-<!-- graph:begin — the confirmed graph under a finished exploration / readiness check (contracts §4.2).
-     Injected by the service in place of the graph-part comment (CardResource); uses the card's
-     bridge, BASE, MOCK, esc and av. Layout and states follow the 11-22 design (1–10). -->
+<!-- graph:begin — the graph of a finished exploration / readiness check (contracts §4.2).
+     The service puts this in place of the graph-part marker (CardResource); it uses the card's
+     bridge, BASE, MOCK, AV, esc and av. EBGraph.attach(sourceId, host, {hide, ext}) fades the
+     `hide` elements out, shows the graph and its footer in `host`, keeps the card's own `ext`
+     controls in the footer (proposed and delivered), and posts member-anchors from the node
+     avatars. Layout and states follow the 11-22 design 1–10; ?mock=1&graph=N shows state N. -->
 <style>
-  .ebg { margin-top: 12px; border-top: 1px solid #f1f1f3; padding-top: 6px; opacity: 0; transition: opacity .35s; }
+  .ebg { opacity: 0; transition: opacity .35s; --pad: 14px; }
   .ebg.on { opacity: 1; }
-  .ebg .graph { position: relative; padding: 4px 0 6px; }
+  .ebg-host { padding-bottom: 0 !important; }
+  .ebg .graph { position: relative; padding: 4px 0 8px; }
   .ebg svg.edges { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-  .ebg .row { display: flex; align-items: center; height: 44px; position: relative; }
-  .ebg .row .lb { width: 32px; font-size: 12px; color: #8a8a8a; flex-shrink: 0; }
-  .ebg .row.cond .lb { color: #b9b9be; }
-  .ebg .row .ns { flex: 1; display: flex; justify-content: center; gap: 8px; min-width: 0; }
-  .ebg .row.lane .ns { padding-right: 56px; }
-  .ebg .node { height: 32px; border: 1px solid #e2e3e8; border-radius: 16px; background: #fff; display: flex; align-items: center; gap: 6px;
-    padding: 0 10px 0 4px; font-size: 12.5px; position: relative; z-index: 1; cursor: pointer; white-space: nowrap; min-width: 0; transition: box-shadow .2s, border-color .2s, background-color .2s; }
+  .ebg .gr { display: flex; align-items: center; height: 46px; position: relative; }
+  .ebg .gr .lb { width: 34px; font-size: 12px; color: #8a8a8a; flex-shrink: 0; }
+  .ebg .gr.cond .lb { color: #b9b9be; }
+  .ebg .gr .ns { flex: 1; display: flex; justify-content: center; gap: 8px; min-width: 0; }
+  .ebg .gr.lane .ns { padding-right: 64px; }
+  .ebg .node { height: 34px; border: 1px solid #e2e3e8; border-radius: 17px; background: #fff; display: flex; align-items: center; gap: 7px;
+    padding: 0 10px 0 5px; font-size: 12.5px; position: relative; z-index: 1; cursor: pointer; white-space: nowrap; min-width: 0;
+    transition: box-shadow .2s, border-color .2s, background-color .2s; }
   .ebg .node img, .ebg .node .me { width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0; }
   .ebg .node .me { background: #e9eefb; color: #2f6fe4; font-size: 11px; line-height: 24px; text-align: center; font-weight: 600; }
-  .ebg .node .nm { overflow: hidden; text-overflow: ellipsis; }
+  .ebg .node .nm { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .ebg .gr.tight .sfx { display: none; }
+  .ebg .gr[data-row="ana"] .node { font-size: 12px; gap: 5px; padding: 0 9px 0 4px; }
+  .ebg .gr[data-row="ana"] .node img { width: 22px; height: 22px; }
   .ebg .node.cond { border-style: dashed; background: #fafafb; color: #a3a3aa; }
   .ebg .node.cond img { opacity: .45; filter: grayscale(.6); }
   .ebg .node.run { border-color: #9db8f0; background: #f5f8ff; }
   .ebg .node.done { border-color: #cfe9dc; }
   .ebg .node.fail { border-color: #f3b7b9; background: #fff6f6; }
-  .ebg .node.warn { border-color: #f2cf9b; background: #fffaf1; }
+  .ebg .node.amber { border-color: #f2cf9b; background: #fffaf1; }
   .ebg .node.off { border-color: #f3b7b9; background: #fff6f6; color: #c0392b; }
   .ebg .node.off img { filter: grayscale(1); opacity: .5; }
-  .ebg .node.sel { box-shadow: 0 0 0 2px #2f6fe4; border-color: #2f6fe4; }
   .ebg .node.in { border-color: #9db8f0; background: #f5f8ff; }
-  .ebg .ok { width: 13px; height: 13px; border-radius: 50%; background: #22a06b; position: relative; flex-shrink: 0; }
-  .ebg .ok::after { content: ""; position: absolute; left: 4px; top: 2px; width: 3px; height: 6px; border: solid #fff; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
-  .ebg .spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #c9d8f8; border-top-color: #2f6fe4; animation: ebgspin .8s linear infinite; flex-shrink: 0; }
+  .ebg .node.sel { box-shadow: 0 0 0 2px #2f6fe4; border-color: #2f6fe4; }
+  .ebg .ok { width: 16px; height: 16px; border-radius: 50%; border: 1.6px solid #22a06b; position: relative; flex-shrink: 0; }
+  .ebg .ok::after { content: ""; position: absolute; left: 4.2px; top: 1.6px; width: 4px; height: 7px; border: solid #22a06b; border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); }
+  .ebg .busy { width: 15px; height: 15px; border-radius: 50%; border: 2px solid #d9e3f7; border-top-color: #2f6fe4; animation: ebgspin .8s linear infinite; flex-shrink: 0; }
   @keyframes ebgspin { to { transform: rotate(360deg); } }
   .ebg .tag { font-size: 11px; border-radius: 8px; padding: 0 6px; line-height: 16px; flex-shrink: 0; }
   .ebg .tag.bad { color: #fff; background: #e5484d; }
@@ -39,39 +47,76 @@
   .ebg .elabel.hot { color: #e5484d; font-weight: 600; }
   .ebg .elabel.cold { color: #c8c8ce; }
   .ebg .elabel.go { color: #1b8a5a; font-weight: 600; }
-  .ebg .issue { margin: 4px 0 8px; border-radius: 10px; background: #fff3f3; padding: 8px 12px; font-size: 12.5px; color: #333; line-height: 1.6; }
-  .ebg .issue div + div { margin-top: 2px; }
-  .ebg .issue b { color: #e5484d; font-weight: 600; }
-  .ebg .cf { min-height: 50px; border-top: 1px solid #efeff2; margin: 0 -14px -12px; padding: 10px 14px; display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
-  .ebg .cf .left { color: #666; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-  .ebg .cf .line { display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ebg .cf .green { color: #1b8a5a; font-weight: 600; }
-  .ebg .cf .rec { color: #888; font-size: 12px; }
+  .ebg .issue { margin: 2px 0 10px; border-radius: 10px; background: #fff3f3; padding: 9px 12px; font-size: 12.5px; color: #333; line-height: 1.6; }
+  .ebg .issue:empty { display: none; }
+  .ebg .issue .it { display: flex; gap: 8px; }
+  .ebg .issue .it + div { margin-top: 2px; }
+  .ebg .issue img { width: 18px; height: 18px; border-radius: 50%; margin-top: 2px; flex-shrink: 0; }
+  .ebg .issue s { text-decoration: none; color: #e5484d; font-weight: 600; }
+  .ebg .issue .more { color: #888; padding-left: 26px; }
+  .ebg .cf { min-height: 54px; border-top: 1px solid #efeff2; margin: 0 calc(-1 * var(--pad)); padding: 10px var(--pad); display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
+  .ebg .cf .left { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .ebg .cf .line { display: flex; align-items: center; gap: 6px; color: #666; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .ebg .cf .line.green { color: #1b8a5a; font-weight: 600; }
+  .ebg .cf .line.err { color: #c0392b; }
+  .ebg .cf .io { color: #333; }
+  .ebg .cf .io img { width: 18px; height: 18px; border-radius: 50%; flex-shrink: 0; }
+  .ebg .cf .io .ar { color: #2f6fe4; margin: 0 2px; }
+  .ebg .cf .io .out { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .ebg .cf .meta { color: #8a8a8a; padding-left: 24px; }
   .ebg .cf .sp { flex: 1; }
-  .ebg .btn { height: 30px; padding: 0 14px; border-radius: 15px; font-size: 12.5px; display: inline-flex; align-items: center; border: 1px solid #dcdce2; background: #fff; color: #222; white-space: nowrap; cursor: pointer; font-family: inherit; }
+  .ebg .cf .ext, .ebg .cf .acts { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .ebg .cf.naming .left, .ebg .cf.naming .sp, .ebg .cf.naming .acts { display: none; }
+  .ebg .cf.naming .ext { flex: 1; min-width: 0; }
+  .ebg .cf input { flex: 1; min-width: 0; height: 30px; border: 1px solid #d4d4d8; border-radius: 15px; padding: 0 12px; font: inherit; font-size: 12.5px; outline: none; background: #fff; }
+  .ebg .cf input:focus { border-color: #18181b; }
+  .ebg .btn { height: 30px; padding: 0 14px; border-radius: 15px; font-size: 12.5px; display: inline-flex; align-items: center; border: 1px solid #dcdce2; background: #fff; color: #222;
+    white-space: nowrap; cursor: pointer; font-family: inherit; flex-shrink: 0; }
   .ebg .btn.pri { background: #111; color: #fff; border-color: #111; font-weight: 600; }
   .ebg .btn:disabled { opacity: .5; cursor: default; }
   .ebg .lock { width: 11px; height: 9px; border: 1.5px solid #666; border-radius: 2px; position: relative; margin-top: 4px; flex-shrink: 0; }
   .ebg .lock::before { content: ""; position: absolute; left: 1.5px; top: -6px; width: 5px; height: 5px; border: 1.5px solid #666; border-bottom: 0; border-radius: 4px 4px 0 0; }
-  .ebg .io .ar { color: #2f6fe4; margin: 0 2px; }
-  .ebg .io .out { font-weight: 600; color: #333; }
-  .ebg .doc { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px 0 9px; border: 1px solid #e2e3e8; border-radius: 9px; background: #fff; color: #222; white-space: nowrap; max-width: 100%; overflow: hidden; }
-  .ebg .doc i { width: 12px; height: 15px; border: 1.5px solid #555; border-radius: 2px; flex-shrink: 0; }
+  .ebg .pausei { width: 11px; height: 11px; border-left: 3px solid #666; border-right: 3px solid #666; flex-shrink: 0; }
+  .ebg .doc { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px 0 9px; border: 1px solid #e2e3e8; border-radius: 9px; background: #fff; color: #222;
+    white-space: nowrap; max-width: 100%; overflow: hidden; }
+  .ebg .doc i { width: 12px; height: 15px; border: 1.5px solid #555; border-radius: 2px; position: relative; flex-shrink: 0; }
+  .ebg .doc i::after { content: ""; position: absolute; left: 2px; right: 2px; top: 4px; height: 4px; border-top: 1.5px solid #999; border-bottom: 1.5px solid #999; }
   .ebg .doc em { font-style: normal; color: #999; font-size: 12px; }
+  /* a narrow chat column (team area open, about 420 px) */
   @media (max-width: 460px) {
-    .ebg .node { font-size: 11.5px; gap: 4px; padding: 0 8px 0 3px; }
-    .ebg .node img, .ebg .node .me { width: 20px; height: 20px; }
-    .ebg .row .ns { gap: 5px; }
+    .ebg .gr { height: 42px; }
+    .ebg .gr .lb { width: 30px; }
+    .ebg .gr .ns { gap: 6px; }
+    .ebg .gr.lane .ns { padding-right: 52px; }
+    .ebg .node, .ebg .gr[data-row="ana"] .node { height: 30px; font-size: 12px; gap: 5px; padding: 0 9px 0 4px; }
+    .ebg .node img, .ebg .node .me, .ebg .gr[data-row="ana"] .node img { width: 22px; height: 22px; }
+    .ebg .node .me { line-height: 22px; }
+    .ebg .cf { gap: 8px; }
+    .ebg .btn { padding: 0 12px; }
   }
+  /* after the narrow rules: a row whose full names do not fit (fitRows) */
+  .ebg .gr.tight .ns { gap: 4px; }
+  .ebg .gr.tight[data-row] .node { gap: 4px; padding: 0 7px 0 3px; }
 </style>
 <script>
 window.EBGraph = (() => {
-  const G = { pid: '', view: null, sel: null, host: null, root: null, busy: false, attached: false, sse: null };
+  const G = { pid: '', view: null, sel: null, root: null, opts: {}, busy: false, err: '', attached: false, el: {} };
   const MAIN = ['data', 'ana', 'chart', 'draft', 'check'];
   const LANE = ['check', 'revise', 'recheck', 'review', 'final'];
+  const C = { base: '#d3d6de', cold: '#e6e7eb', hot: '#e5484d', ok: '#9ccfb5' };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const hhmm = (iso) => { if (!iso) return ''; const d = new Date(iso); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-  const nodes = () => (G.view?.rows || []).flatMap((r) => r.nodes.map((n) => ({ ...n, row: r.key, rowLabel: r.label, cond: r.cond, rowActive: r.active })));
+  const nodes = () => (G.view?.rows || []).flatMap((r) => r.nodes.map((n) => ({ ...n, row: r.key, rowLabel: r.label, cond: r.cond })));
   const byId = (id) => nodes().find((n) => n.id === id);
+  const ids = (k) => (G.view.rows.find((r) => r.key === k)?.nodes || []).map((n) => n.id);
+  const rowOn = (k) => !!G.view.rows.find((r) => r.key === k)?.active;
+  const hasBranch = () => G.view.rows.some((r) => r.key === 'revise');
+  const finished = (n) => !!n && ['done', 'skipped'].includes(n.state);
+  const face = (n) => (n.agent_id === 'user'
+    ? (AV['user-in-team'] ? `<img src="${AV['user-in-team']}" alt="">` : '<span class="me">你</span>')
+    : `<img src="${av(n.avatar)}" alt="">`);
+  // 「财务分析专家」 → 「财务分析」 when a row is too narrow for full names
+  const nameHtml = (name) => { const m = /^(.{2,}?)(专家|员)$/.exec(name || ''); return m ? `${esc(m[1])}<span class="sfx">${m[2]}</span>` : esc(name); };
 
   async function api(method, path, body) {
     const r = await fetch(`${BASE}/api${path}`, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
@@ -79,98 +124,123 @@ window.EBGraph = (() => {
     return r.json();
   }
 
-  function attach(sourceId, host, hide) {
-    if (G.attached) return;
+  /** Resolves true once the graph is shown, false if the service never produced it (the card keeps its own view). */
+  async function attach(sourceId, host, opts = {}) {
+    if (G.attached) return true;
     G.attached = true;
-    G.host = host;
+    G.opts = opts;
+    let v = null;
+    for (let i = 0; i < 60 && !v; i++) {
+      try { v = MOCK ? mockView() : await api('GET', `/plans/source/${encodeURIComponent(sourceId)}`); } catch { await sleep(1000); }
+    }
+    if (!v) { G.attached = false; return false; }
     const root = document.createElement('div');
     root.className = 'ebg';
+    root.style.setProperty('--pad', getComputedStyle(host).paddingLeft);
+    root.innerHTML = '<div class="graph"><svg class="edges"></svg><div class="rows"></div></div><div class="issue"></div>'
+      + '<div class="cf"><div class="left"></div><span class="sp"></span><span class="ext"></span><span class="acts"></span></div>';
+    G.el = { rows: root.querySelector('.rows'), svg: root.querySelector('svg'), graph: root.querySelector('.graph'), issue: root.querySelector('.issue'),
+      cf: root.querySelector('.cf'), left: root.querySelector('.left'), ext: root.querySelector('.ext'), acts: root.querySelector('.acts') };
+    if (opts.ext) G.el.ext.appendChild(opts.ext);
+    root.addEventListener('click', onClick);
+    const hide = (opts.hide || []).filter(Boolean);
+    hide.forEach((el) => { el.style.transition = 'opacity .25s'; el.style.opacity = 0; });
+    if (hide.length) await sleep(250);
+    hide.forEach((el) => { el.style.display = 'none'; });
+    host.classList.add('ebg-host');
     host.appendChild(root);
     G.root = root;
-    root.addEventListener('click', onClick);
-    (async () => {
-      for (let i = 0; i < 60; i++) {
-        try {
-          const v = MOCK ? mockView() : await api('GET', `/plans/source/${encodeURIComponent(sourceId)}`);
-          G.pid = v.plan_id;
-          show(v);
-          if (hide) { hide.style.transition = 'opacity .3s'; hide.style.opacity = 0; setTimeout(() => { hide.style.display = 'none'; }, 300); }
-          requestAnimationFrame(() => root.classList.add('on'));
-          if (!MOCK) follow();
-          return;
-        } catch { await new Promise((r) => setTimeout(r, 1000)); }
-      }
-    })();
+    G.pid = v.plan_id;
+    if (MOCK) G.sel = mockFrame().sel || null;
+    show(v);
+    requestAnimationFrame(() => { root.classList.add('on'); anchors(); });
+    if (!MOCK) follow();
+    return true;
   }
 
   function follow() {
     let pending = null;
     const refresh = async () => { pending = null; try { show(await api('GET', `/plans/${G.pid}`)); } catch {} };
+    const soon = (ms) => { if (!pending) pending = setTimeout(refresh, ms); };
     try {
-      const es = new EventSource(`${BASE}/api/events?kinds=plan.event,instance.online,instance.offline`);
-      es.addEventListener('plan.event', (e) => { try { if (JSON.parse(e.data).plan_id === G.pid && !pending) pending = setTimeout(refresh, 120); } catch {} });
-      const nudge = () => { if (!pending) pending = setTimeout(refresh, 400); };
-      es.addEventListener('instance.online', nudge);
-      es.addEventListener('instance.offline', nudge);
+      const es = new EventSource(`${BASE}/api/events?kinds=plan.event,instance`);
+      es.addEventListener('plan.event', (e) => { try { if (JSON.parse(e.data).plan_id === G.pid) soon(120); } catch {} });
+      es.addEventListener('instance.online', () => soon(400));
+      es.addEventListener('instance.offline', () => soon(400));
       window.addEventListener('pagehide', () => es.close());
     } catch {}
     setInterval(() => { if (G.view && !['delivered', 'stopped'].includes(G.view.state)) refresh(); }, 5000);
   }
+
+  // WorkSwarm flies a member's avatar from its anchor when the member joins (after 确认开工);
+  // anchors live 60 s there, so they are posted again while members may still be joining.
+  function anchors() {
+    if (MOCK || !G.root) return;
+    const seen = new Set(), members = [];
+    G.root.querySelectorAll('.node[data-member]').forEach((el) => {
+      const name = el.dataset.member, img = el.querySelector('img');
+      if (!name || name === 'user' || seen.has(name) || !img) return;
+      seen.add(name);
+      const r = img.getBoundingClientRect();
+      members.push({ member_name: name, rect: { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) } });
+    });
+    if (members.length) bridge.notify('ui/notifications/member-anchors', { members });
+  }
+  const joining = () => G.view?.state === 'proposed' || (G.view?.confirmed_at && Date.now() - new Date(G.view.confirmed_at).getTime() < 180000);
 
   // ---- graph ----
   function nodeHtml(n) {
     const cls = ['node'];
     let tail = '';
     const s = n.state;
-    const dormant = n.cond && !n.active;
-    if (dormant || s === 'skipped') cls.push('cond');
-    else if (s === 'running') { cls.push('run'); tail = '<span class="spin"></span>'; }
+    if ((n.cond && !n.active) || s === 'skipped' || s === 'stopped') cls.push('cond');
+    else if (s === 'running') { cls.push('run'); tail = '<span class="busy"></span>'; }
     else if (s === 'done' && n.issues > 0) { cls.push('fail'); tail = `<span class="tag bad">${n.issues} 处</span>`; }
     else if (s === 'done' && n.record?.reused) { cls.push('done'); tail = '<span class="tag reuse">复用</span>'; }
     else if (s === 'done') { cls.push('done'); tail = '<span class="ok"></span>'; }
-    else if (s === 'querying') { cls.push('warn'); tail = '<span class="tag wait">查询中</span>'; }
-    else if (s === 'review') { cls.push('warn'); tail = '<span class="tag wait">待你审阅</span>'; }
-    else if (s === 'held') { tail = '<span class="tag held">暂停中</span>'; }
+    else if (s === 'querying') { cls.push('amber'); tail = '<span class="tag wait">查询中</span>'; }
+    else if (s === 'review') { cls.push('amber'); tail = '<span class="tag wait">待你审阅</span>'; }
+    else if (s === 'held') tail = '<span class="tag held">暂停中</span>';
     else if (s === 'offline') { cls.push('off'); tail = '<span class="tag bad">已下线</span>'; }
     else if (s === 'unknown') { cls.push('fail'); tail = '<span class="tag bad">结果不明</span>'; }
-    else if (s === 'stopped') { cls.push('cond'); }
     if (G.sel === n.id) cls.push('sel');
-    const sel = G.sel && byId(G.sel);
-    if (sel && sel.inputs.includes(n.id)) cls.push('in');
-    const face = n.agent_id === 'user' ? '<span class="me">你</span>' : `<img src="${av(n.avatar)}" alt="">`;
-    return `<div class="${cls.join(' ')}" data-id="${esc(n.id)}">${face}<span class="nm">${esc(n.display_name)}</span>${tail}</div>`;
+    else if (G.sel && byId(G.sel)?.inputs.includes(n.id)) cls.push('in');
+    return `<div class="${cls.join(' ')}" data-id="${esc(n.id)}" data-member="${esc(n.member || '')}">${face(n)}<span class="nm">${nameHtml(n.display_name)}</span>${tail}</div>`;
   }
 
-  function graphHtml() {
-    return `<div class="graph"><svg class="edges"></svg>${G.view.rows.map((r) => {
-      const cls = ['row'];
+  function rowsHtml() {
+    return G.view.rows.map((r) => {
+      const cls = ['gr'];
       if (r.cond && !r.active) cls.push('cond');
       if (hasBranch() && LANE.includes(r.key)) cls.push('lane');
       return `<div class="${cls.join(' ')}" data-row="${r.key}"><span class="lb">${esc(r.label)}</span><div class="ns">${r.nodes.map((n) => nodeHtml({ ...n, cond: r.cond })).join('')}</div></div>`;
-    }).join('')}</div>`;
+    }).join('');
   }
-  const hasBranch = () => G.view.rows.some((r) => r.key === 'revise');
-  const ids = (k) => (G.view.rows.find((r) => r.key === k)?.nodes || []).map((n) => n.id);
-  const finished = (n) => n && ['done', 'skipped'].includes(n.state);
+
+  function fitRows() {
+    G.el.rows.querySelectorAll('.gr').forEach((row) => {
+      row.classList.remove('tight');
+      if ([...row.querySelectorAll('.nm')].some((e) => e.scrollWidth > e.clientWidth + 0.5)) row.classList.add('tight');
+    });
+  }
 
   function drawEdges() {
-    const graph = G.root.querySelector('.graph');
-    const svg = graph.querySelector('svg');
+    const graph = G.el.graph;
     graph.querySelectorAll('.elabel').forEach((e) => e.remove());
     const g0 = graph.getBoundingClientRect();
     const box = (id) => {
-      const el = graph.querySelector(`[data-id="${CSS.escape(id)}"]`);
+      const el = id && graph.querySelector(`[data-id="${CSS.escape(id)}"]`);
       if (!el) return null;
       const r = el.getBoundingClientRect();
       return { l: r.left - g0.left, r: r.right - g0.left, t: r.top - g0.top, b: r.bottom - g0.top, cx: (r.left + r.right) / 2 - g0.left, cy: (r.top + r.bottom) / 2 - g0.top };
     };
-    const C = { base: '#d3d6de', cold: '#e6e7eb', hot: '#e5484d', ok: '#9ccfb5' };
     const tk = G.view.taken || {};
     let out = '';
+    const dashed = (d) => (d ? ' stroke-dasharray="4 4"' : '');
     const curve = (a, b, color, dash) => {
       if (!a || !b) return;
       const x1 = a.cx, y1 = a.b, x2 = b.cx, y2 = b.t, m = (y1 + y2) / 2;
-      out += `<path d="M${x1},${y1} C${x1},${m} ${x2},${m} ${x2},${y2}" fill="none" stroke="${color}" stroke-width="1.5"${dash ? ' stroke-dasharray="4 4"' : ''}/>`;
+      out += `<path d="M${x1},${y1} C${x1},${m} ${x2},${m} ${x2},${y2}" fill="none" stroke="${color}" stroke-width="1.5"${dashed(dash)}/>`;
     };
     const flow = (a, b) => (finished(byId(a)) && byId(b)?.state !== 'pending' ? C.ok : C.base);
     const main = MAIN.filter((k) => ids(k).length);
@@ -181,20 +251,20 @@ window.EBGraph = (() => {
       if (fin && last) ids(last).forEach((a) => curve(box(a), box(fin), flow(a, fin)));
     } else {
       const rv = ids('revise')[0], rw = ids('review')[0];
-      const on = (k) => G.view.rows.find((r) => r.key === k)?.active;
       ids('check').forEach((a) => curve(box(a), box(rv), tk.fail ? C.hot : C.cold, !tk.fail));
-      ids('recheck').forEach((b) => curve(box(rv), box(b), on('recheck') ? (finished(byId(rv)) ? C.ok : C.base) : C.cold, !on('recheck')));
+      ids('recheck').forEach((b) => curve(box(rv), box(b), rowOn('recheck') ? (finished(byId(rv)) ? C.ok : C.base) : C.cold, !rowOn('recheck')));
       ids('recheck').forEach((a) => curve(box(a), box(rw), tk.refail ? C.hot : C.cold, !tk.refail));
-      curve(box(rw), box(fin), on('review') ? C.base : C.cold, !on('review'));
+      curve(box(rw), box(fin), rowOn('review') ? C.base : C.cold, !rowOn('review'));
       const F = box(fin);
       const xr = g0.width - 20;
+      // the 通过 lanes on the right: last checker → editor, last re-checker → editor
       const pass = (from, color, dash) => {
         const a = box(from[from.length - 1]);
         if (!a || !F) return;
-        out += `<path d="M${a.r},${a.cy} H${xr - 10} Q${xr},${a.cy} ${xr},${a.cy + 10} V${F.cy - 10} Q${xr},${F.cy} ${xr - 10},${F.cy} H${F.r}" fill="none" stroke="${color}" stroke-width="1.5"${dash ? ' stroke-dasharray="4 4"' : ''}/>`;
+        out += `<path d="M${a.r},${a.cy} H${xr - 10} Q${xr},${a.cy} ${xr},${a.cy + 10} V${F.cy - 10} Q${xr},${F.cy} ${xr - 10},${F.cy} H${F.r}" fill="none" stroke="${color}" stroke-width="1.5"${dashed(dash)}/>`;
       };
       const checksDone = ids('check').every((id) => byId(id)?.state === 'done');
-      pass(ids('recheck'), tk.repass ? C.ok : (on('recheck') && !tk.refail ? C.base : C.cold), !on('recheck') || tk.refail);
+      pass(ids('recheck'), tk.repass ? C.ok : (rowOn('recheck') && !tk.refail ? C.base : C.cold), !rowOn('recheck') || tk.refail);
       pass(ids('check'), tk.pass ? C.ok : (checksDone && tk.fail ? C.cold : C.base), checksDone && tk.fail);
       if (F) out += `<path d="M${F.r + 7},${F.cy - 4} L${F.r + 1},${F.cy} L${F.r + 7},${F.cy + 4}" fill="none" stroke="${tk.pass || tk.repass ? C.ok : C.base}" stroke-width="1.5"/>`;
       const lab = (text, x, y, cls) => {
@@ -208,98 +278,118 @@ window.EBGraph = (() => {
       if (ck) lab('通过', xr - 13, ck.cy + 24, tk.pass ? 'go' : (checksDone && tk.fail ? 'cold' : ''));
       if (rb) lab('不通过', rb.l - 48, rb.t - 14, tk.fail ? 'hot' : 'cold');
       if (wb) lab('仍不通过', wb.l - 60, wb.t - 14, tk.refail ? 'hot' : 'cold');
-      if (rc) lab('通过', xr - 13, rc.cy + 16, tk.repass ? 'go' : (on('recheck') && !tk.refail ? '' : 'cold'));
+      if (rc) lab('通过', xr - 13, rc.cy + 16, tk.repass ? 'go' : (rowOn('recheck') && !tk.refail ? '' : 'cold'));
     }
-    svg.innerHTML = out;
+    G.el.svg.innerHTML = out;
   }
 
   // ---- footer: what the user decides or should know now ----
   function ioLine(n) {
     const groups = [];
-    for (const id of n.inputs) {
+    for (const id of n.inputs || []) {
       const m = byId(id);
       if (!m) continue;
       const g = groups.find((x) => x.label === m.rowLabel);
       if (g) g.n++; else groups.push({ label: m.rowLabel, n: 1 });
     }
     const ins = groups.map((g) => (g.n > 1 ? `${g.label}×${g.n}` : g.label)).join(' · ') || '任务说明';
-    const outName = (n.title || '').split('：').slice(1).join('：') || n.title;
-    return `<span class="line io">${esc(ins)}<span class="ar">→</span><span class="out">${esc(outName)}</span></span>`;
+    const out = (n.title || '').split('：').slice(1).join('：') || n.title || n.rowLabel;
+    return `<span class="line io">${face(n)}${esc(ins)}<span class="ar">→</span><span class="out">${esc(out)}</span></span>`;
   }
   function recordLine(n) {
     const r = n.record;
     if (!r) return '';
-    const bits = [r.machine, r.model, r.elapsed_s != null ? (r.elapsed_s >= 60 ? `${Math.floor(r.elapsed_s / 60)} 分 ${Math.round(r.elapsed_s % 60)} 秒` : `${Math.round(r.elapsed_s)} 秒`) : '', r.attempt ? `第 ${r.attempt} 次` : '', r.reused ? '复用已确认的结果' : ''].filter(Boolean);
-    return bits.length ? `<span class="line rec">${esc(bits.join(' · '))}</span>` : '';
+    const s = r.elapsed_s != null ? Math.round(r.elapsed_s) : null;
+    const took = s == null ? '' : s >= 60 ? `${Math.floor(s / 60)} 分 ${s % 60} 秒` : `${s} 秒`;
+    const bits = [r.machine, r.model, took, r.attempt ? `第 ${r.attempt} 次` : '', r.reused ? '复用' : ''].filter(Boolean);
+    return bits.length ? `<span class="line meta">${esc(bits.join(' · '))}</span>` : '';
   }
-  function footer() {
-    const v = G.view, rp = v.report;
-    const sel = G.sel && byId(G.sel);
-    let left = sel ? ioLine(sel) + recordLine(sel) : '';
-    let right = '';
-    let above = '';
+  const btn = (act, text, pri, extra = '') => `<button class="btn${pri ? ' pri' : ''}" data-act="${act}"${extra}>${text}</button>`;
+
+  function renderFooter() {
+    const v = G.view, rp = v.report, sel = G.sel && byId(G.sel);
     const off = nodes().find((n) => n.state === 'offline');
+    let left = '', acts = '', issue = '', ext = false;
     if (v.state === 'proposed') {
-      right = '<button class="btn pri" data-act="confirm">确认开工</button>';
+      acts = btn('confirm', '确认开工', true); ext = true;
     } else if (v.state === 'stopped') {
-      left = left || '<span class="line">已停止</span>';
+      left = '<span class="line">已停止</span>';
     } else if (v.state === 'delivered') {
-      left = left || `<span class="line green">已交付 ${hhmm(rp?.approved_at)}</span>`;
-      right = '<button class="btn" data-act="download">下载</button>';
+      left = `<span class="line green"><span class="ok"></span>已交付 ${hhmm(rp?.approved_at)}</span>`;
+      acts = btn('download', '下载', true); ext = true;
     } else if (v.state === 'ready' && rp) {
-      left = left || `<span class="doc"><i></i>${esc(rp.title)}<em>${rp.chars.toLocaleString()} 字</em>${rp.open_issues ? `<span class="tag bad">${rp.open_issues} 处问题</span>` : ''}</span>`;
-      right = '<button class="btn pri" data-act="approve">批准并交付</button>';
+      left = `<span class="doc"><i></i>${esc(rp.title)}<em>${Number(rp.chars || 0).toLocaleString()} 字</em>${rp.open_issues ? `<span class="tag bad">${rp.open_issues} 处问题</span>` : ''}</span>`;
+      acts = btn('approve', '批准并交付', true);
     } else if (v.state === 'review') {
-      above = `<div class="issue">${(v.review?.issues || []).slice(0, 3).map((i) => `<div>${esc(i.text)}${i.detail ? `：<b>${esc(i.detail)}</b>` : ''}</div>`).join('')}</div>`;
-      right = '<button class="btn" data-act="stop">停止</button><button class="btn pri" data-act="continue">继续汇总</button>';
+      const all = v.review?.issues || [];
+      issue = all.slice(0, 3).map((i) => {
+        const who = nodes().find((n) => n.agent_id === i.agent_id);
+        return `<div class="it">${who ? face(who) : ''}<span><s>${esc(i.text)}</s>${i.detail ? `：${esc(i.detail)}` : ''}</span></div>`;
+      }).join('') + (all.length > 3 ? `<div class="more">另有 ${all.length - 3} 处</div>` : '');
+      acts = btn('stop', '停止') + btn('continue', '继续汇总', true);
     } else if (off) {
-      left = left || `<span class="line">${esc(off.display_name)}已下线</span>`;
-      right = off.replacement ? `<button class="btn pri" data-act="swap" data-node="${esc(off.id)}" data-agent="${esc(off.replacement.agent_id)}">换成${esc(off.replacement.display_name)}</button>` : '';
+      if (off.replacement) acts = btn('swap', `换成${esc(off.replacement.display_name)}`, true, ` data-node="${esc(off.id)}" data-agent="${esc(off.replacement.agent_id)}"`);
+      else left = `<span class="line">暂无可替换${esc(off.display_name)}的在线专家</span>`;
     } else if (v.paused) {
-      left = left || '<span class="line">已暂停</span>';
-      right = '<button class="btn pri" data-act="resume">继续</button>';
+      left = '<span class="line"><span class="pausei"></span>已暂停</span>';
+      acts = btn('resume', '继续', true);
     } else {
-      left = left || `<span class="line"><span class="lock"></span>已确认 ${hhmm(v.confirmed_at)}</span>`;
-      right = '<button class="btn" data-act="pause">暂停</button>';
+      left = `<span class="line"><span class="lock"></span>已确认 ${hhmm(v.confirmed_at)}</span>`;
+      acts = btn('pause', '暂停');
     }
-    return `${above}<div class="cf"><div class="left">${left}</div><span class="sp"></span>${right}</div>`;
+    if (sel) {
+      const rec = recordLine(sel);
+      left = ioLine(sel) + rec;
+      if (rec) ext = false;
+    }
+    if (G.err) left = `<span class="line err">${esc(G.err)}</span>`;
+    G.el.issue.innerHTML = issue;
+    G.el.left.innerHTML = left;
+    G.el.acts.innerHTML = acts;
+    const showExt = ext && !!G.opts.ext;
+    G.el.ext.style.display = showExt ? '' : 'none';
+    if (!showExt) G.el.cf.classList.remove('naming');
+    if (G.busy) G.el.acts.querySelectorAll('button').forEach((b) => { b.disabled = true; });
   }
 
   function show(v) {
     G.view = v;
     if (G.sel && !byId(G.sel)) G.sel = null;
-    G.root.innerHTML = graphHtml() + footer();
-    if (G.busy) G.root.querySelectorAll('[data-act]').forEach((b) => { b.disabled = true; });
-    requestAnimationFrame(drawEdges);
+    G.el.rows.innerHTML = rowsHtml();
+    renderFooter();
+    requestAnimationFrame(() => { fitRows(); drawEdges(); if (joining()) anchors(); });
   }
 
-  async function act(btn) {
-    const a = btn.dataset.act;
+  async function act(b) {
+    const a = b.dataset.act;
     if (a === 'download') return download();
     G.busy = true;
-    btn.disabled = true;
+    G.err = '';
+    b.disabled = true;
     try {
       const path = { confirm: 'confirm', pause: 'pause', resume: 'resume', approve: 'approve', stop: 'review', continue: 'review', swap: 'swap' }[a];
-      const body = a === 'stop' || a === 'continue' ? { decision: a } : a === 'swap' ? { node_id: btn.dataset.node, agent_id: btn.dataset.agent } : undefined;
+      const body = a === 'stop' || a === 'continue' ? { decision: a } : a === 'swap' ? { node_id: b.dataset.node, agent_id: b.dataset.agent } : undefined;
       const v = MOCK ? mockAct(a) : await api('POST', `/plans/${G.pid}/${path}`, body);
       G.busy = false;
       show(v);
       // the leader starts on the user's word: the confirmation goes into the conversation as the user's message
-      if (a === 'confirm' && !MOCK) bridge.request('ui/message', { role: 'user', content: [{ type: 'text', text: '确认开工' }] }).catch(() => undefined);
+      if (a === 'confirm' && !MOCK) {
+        anchors();
+        bridge.request('ui/message', { role: 'user', content: [{ type: 'text', text: '确认开工' }] }).catch(() => undefined);
+      }
     } catch (e) {
       G.busy = false;
-      btn.disabled = false;
-      btn.title = e.message;
+      G.err = `没有成功：${e.message}`;
+      renderFooter();
     }
   }
 
   async function download() {
     try {
-      const r = await fetch(`${BASE}/api/plans/${G.pid}/report`);
-      const blob = new Blob([await r.text()], { type: 'text/markdown;charset=utf-8' });
+      const text = MOCK ? '# 经营分析\n' : await (await fetch(`${BASE}/api/plans/${G.pid}/report`)).text();
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `${(G.view.report?.title || G.pid)}.md`;
+      a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
+      a.download = `${G.view.report?.title || G.pid}.md`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -307,34 +397,78 @@ window.EBGraph = (() => {
   }
 
   function onClick(e) {
-    const btn = e.target.closest('[data-act]');
-    if (btn) { if (!btn.disabled) act(btn); return; }
+    const b = e.target.closest('[data-act]');
+    if (b) { if (!b.disabled) act(b); return; }
     const node = e.target.closest('.node');
     if (!node) return;
     G.sel = G.sel === node.dataset.id ? null : node.dataset.id;
+    G.err = '';
     show(G.view);
   }
 
-  // ---- mock (?mock=1): the proposed graph, buttons step through the states ----
-  const MOCK_ROWS = [['data', '查数', [['material', '资料专家', 'Team-3']]], ['ana', '分析', [['finance-analyst', '财务分析专家', 'Team-5'], ['risk-analyst', '风险分析专家', 'Team-6'], ['capital-analyst', '资本分析专家', 'Team-6']]],
-    ['chart', '图表', [['chart', '图表专家', 'Team-5']]], ['draft', '写作', [['writer', '写作专家', 'Team-3']]], ['check', '核验', [['numeric-checker', '数值核验员', 'Team-6'], ['citation-checker', '引用核验员', 'Team-5']]],
-    ['revise', '修订', [['writer', '写作专家', 'Team-3']]], ['recheck', '复核', [['numeric-checker', '数值核验员', 'Team-6'], ['citation-checker', '引用核验员', 'Team-5']]], ['review', '审阅', [['user', '你', '']]], ['final', '主编', [['editor-in-chief', '主编', 'Team-4']]]];
-  let mockState = 'proposed';
+  // ---- mock (?mock=1&graph=N): design state N (1–10); the buttons step to the next state ----
+  const PEOPLE = { material: ['资料专家', 'Team-2'], 'finance-analyst': ['财务分析专家', 'Team-3'], 'risk-analyst': ['风险分析专家', 'Team-4'],
+    'capital-analyst': ['资本分析专家', 'Team-5'], chart: ['图表专家', 'Team-6'], visualizer: ['可视化专家', 'Team-3'], writer: ['写作专家', 'Team-2'],
+    'numeric-checker': ['数值核验员', 'Team-3'], 'citation-checker': ['引用核验员', 'Team-4'], 'editor-in-chief': ['主编', 'Team-6'], user: ['你', ''] };
+  const TOPIC = { material: '经营指标与原文页码', 'finance-analyst': '盈利能力与净息差', 'risk-analyst': '资产质量与拨备', 'capital-analyst': '资本充足与分红',
+    chart: '表格与图表', writer: '经营分析章节初稿', 'numeric-checker': '数值规则 N1–N7', 'citation-checker': '引用规则 C1–C2', 'editor-in-chief': '汇总交付' };
+  const MROWS = [['data', '查数', ['material']], ['ana', '分析', ['finance-analyst', 'risk-analyst', 'capital-analyst']], ['chart', '图表', ['chart']],
+    ['draft', '写作', ['writer']], ['check', '核验', ['numeric-checker', 'citation-checker']], ['revise', '修订', ['writer']],
+    ['recheck', '复核', ['numeric-checker', 'citation-checker']], ['review', '审阅', ['user']], ['final', '主编', ['editor-in-chief']]];
+  const nid = (key, aid) => (key === 'review' ? 'review' : `${key}-${aid}`);
+  const rowIds = (key) => MROWS.find((r) => r[0] === key)[2].map((aid) => nid(key, aid));
+  const INPUTS = { data: [], ana: rowIds('data'), chart: rowIds('ana'), draft: [...rowIds('ana'), ...rowIds('chart')], check: rowIds('draft'),
+    revise: rowIds('check'), recheck: rowIds('revise'), review: rowIds('recheck'), final: rowIds('check') };
+  const [D, A1, A2, A3, CH, W, K1, K2, RV, R1, R2, RW, FN] = ['data-material', 'ana-finance-analyst', 'ana-risk-analyst', 'ana-capital-analyst',
+    'chart-chart', 'draft-writer', 'check-numeric-checker', 'check-citation-checker', 'revise-writer', 'recheck-numeric-checker',
+    'recheck-citation-checker', 'review', 'final-editor-in-chief'];
+  const ALL = { [D]: 'done', [A1]: 'done', [A2]: 'done', [A3]: 'done', [CH]: 'done', [W]: 'done', [K1]: 'done', [K2]: 'done', [FN]: 'done' };
+  const REVIEWED = { ...ALL, [K1]: 'done:2', [RV]: 'done', [R1]: 'done:1', [R2]: 'done', [FN]: 'pending' };
+  const FRAMES = {
+    1: { state: 'proposed', sel: W },
+    2: { state: 'running', s: { [D]: 'done', [A1]: 'done', [A2]: 'running', [A3]: 'running' } },
+    3: { state: 'running', fail: true, s: { ...ALL, [K1]: 'done:2', [RV]: 'running', [FN]: 'pending' } },
+    4: { state: 'review', fail: true, refail: true, s: { ...REVIEWED, [RW]: 'review' } },
+    5: { state: 'running', s: { [D]: 'done', [A1]: 'done', [A2]: 'done', [A3]: 'running', [CH]: 'offline' } },
+    6: { state: 'ready', pass: true, s: ALL },
+    7: { state: 'delivered', pass: true, s: ALL },
+    8: { state: 'running', s: { [D]: 'reused', [A1]: 'done', [A2]: 'querying', [A3]: 'running' } },
+    9: { state: 'delivered', pass: true, s: ALL, sel: W },
+    10: { state: 'running', paused: true, s: { [D]: 'done', [A1]: 'done', [A2]: 'done', [A3]: 'running' } },
+    stopped: { state: 'stopped', fail: true, refail: true, s: { ...REVIEWED, [RW]: 'stopped' } },
+  };
+  let mockN = new URLSearchParams(location.search).get('graph') || '1';
+  const mockFrame = () => FRAMES[mockN] || FRAMES[1];
   function mockView() {
-    let prev = [];
-    const rows = MOCK_ROWS.map(([key, label, ns]) => {
+    const f = mockFrame(), now = new Date().toISOString();
+    const rows = MROWS.map(([key, label, who]) => {
       const cond = ['revise', 'recheck', 'review'].includes(key);
-      const nodesV = ns.map(([aid, name, avatar]) => ({ id: key === 'review' ? 'review' : `${key}-${aid}`, agent_id: aid, display_name: name, avatar, state: mockState === 'proposed' ? 'pending' : (cond ? 'skipped' : 'done'), active: !cond, issues: null, inputs: [], title: `${label}：${name}` }));
-      if (!cond) { nodesV.forEach((n) => { n.inputs = key === 'draft' ? [...prev, 'data-material'].filter((x) => !x.startsWith('data')).concat(prev) : prev; }); prev = nodesV.map((n) => n.id); }
-      return { key, label, cond, active: !cond, nodes: nodesV };
+      const active = !cond || (key === 'review' ? !!f.refail : !!f.fail);
+      return { key, label, cond, active, nodes: who.map((aid) => {
+        const id = nid(key, aid);
+        const [raw, issues] = String(f.s?.[id] || (cond && f.pass ? 'skipped' : 'pending')).split(':');
+        const state = raw === 'reused' ? 'done' : raw;
+        const checked = state === 'done' && ['check', 'recheck'].includes(key);
+        const title = key === 'review' ? '审阅' : key === 'revise' ? '修订：按核验意见改稿' : `${label}：${TOPIC[aid]}`;
+        const n = { id, member: aid, agent_id: aid, display_name: PEOPLE[aid][0], avatar: PEOPLE[aid][1], state, active,
+          issues: issues ? +issues : checked ? 0 : null, online: state === 'offline' ? 0 : 1, replacement: null, inputs: INPUTS[key], title };
+        if (state === 'offline') n.replacement = { agent_id: 'visualizer', display_name: PEOPLE.visualizer[0], avatar: PEOPLE.visualizer[1] };
+        if (state === 'done' && aid !== 'user') n.record = { machine: 'mac-local', model: 'deepseek-v4.1-flash', elapsed_s: 130, attempt: 1, reused: raw === 'reused' };
+        return n;
+      }) };
     });
-    const now = new Date().toISOString();
-    return { plan_id: 'gmock', state: mockState, paused: false, confirmed_at: now, rows, taken: { pass: mockState !== 'proposed' }, review: null,
-      report: mockState === 'proposed' ? null : { title: '经营分析', chars: 3200, open_issues: 0, approved_at: now } };
+    const review = f.refail ? { decision: f.state === 'stopped' ? 'stop' : null, issues: [
+      { agent_id: 'numeric-checker', rule: 'N2', name: '同比复算', text: '营业收入同比增长 2.1%', detail: '复算 +2.00%（p.26），正文 +2.10%' }] } : null;
+    const report = ['ready', 'delivered'].includes(f.state) ? { title: '经营分析', chars: 3200, open_issues: 0, approved_at: f.state === 'delivered' ? now : null } : null;
+    return { plan_id: 'gmock', state: f.state, paused: !!f.paused, goal: '', confirmed_at: f.state === 'proposed' ? null : now, rows,
+      taken: { fail: !!f.fail, pass: !!f.pass, refail: !!f.refail, repass: false }, review, report, source: { kind: 'explore', id: 'run-mock' } };
   }
-  function mockAct(a) { mockState = { confirm: 'ready', approve: 'delivered' }[a] || mockState; return mockView(); }
+  function mockAct(a) {
+    mockN = { confirm: '2', pause: '10', resume: '2', swap: '2', approve: '7', continue: '6', stop: 'stopped' }[a] || mockN;
+    return mockView();
+  }
 
-  window.addEventListener('resize', () => { if (G.view) requestAnimationFrame(drawEdges); });
+  window.addEventListener('resize', () => { if (G.view) requestAnimationFrame(() => { fitRows(); drawEdges(); if (joining()) anchors(); }); });
   return { attach };
 })();
 </script>

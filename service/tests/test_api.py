@@ -147,6 +147,11 @@ async def test_mcp_tools_and_cards(services, rdc, gateway, tmp_path):
         (tmp_path / "cards" / "readiness.html").write_text("<html><head></head><body>ok</body></html>")
         ready = (await c.read_resource("ui://expert-bus/readiness")).contents[0].text
         assert ready.startswith('<html><head><meta name="expert-bus-base"') and "ok" in ready
+        # the graph part goes where the card marks it, re-read on every request like the card itself
+        (tmp_path / "cards" / "explore.html").write_text("<html><head></head><body>x<!--graph-part--></body></html>")
+        (tmp_path / "cards" / "graph.part.html").write_text("<script>window.EBGraph = {};</script>")
+        explore = (await c.read_resource("ui://expert-bus/explore")).contents[0].text
+        assert "x<script>window.EBGraph = {};</script></body>" in explore and "graph-part" not in explore
 
         res = await c.call_tool("explore_team", {"goal": "工行 2025 年报解读"})
         run_id = res.structured_content["run_id"]

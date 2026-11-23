@@ -236,6 +236,9 @@ async def test_an_offline_expert_is_swapped_by_a_new_confirmation(plans: Plans, 
     assert node["state"] == "offline" and node["replacement"]["agent_id"] == "visualizer"
     plans.swap(p["plan_id"], "chart-chart", "visualizer")
     assert len(p["confirmations"]) == 2 and p["confirmations"][1]["reason"] == "swap chart -> visualizer"
+    # the board member stays the one the leader spawned (the card anchors its avatar flight on it)
+    shown = next(n for r in plans.view(p["plan_id"])["rows"] for n in r["nodes"] if n["id"] == "chart-chart")
+    assert (shown["member"], shown["agent_id"]) == ("chart", "visualizer")
     d = await plans.claim(tid(p, "chart-chart"), "chart", wait_s=0)
     assert d["decision"] == "run" and d["agent_id"] == "visualizer"
 

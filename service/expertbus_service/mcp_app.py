@@ -46,8 +46,13 @@ window.addEventListener('message', (e) => {{
 </script></body></html>"""
 
 
+GRAPH_MARK = "<!--graph-part-->"
+
+
 class CardResource(Resource):
-    """A ui:// card read from disk on every request; a placeholder while it is not built yet."""
+    """A ui:// card read from disk on every request; a placeholder while it is not built yet.
+
+    Both cards end in the confirmed graph: the graph-part marker is replaced by graph.part.html."""
 
     path: Path
     base_url: str
@@ -58,6 +63,9 @@ class CardResource(Resource):
             doc = self.path.read_text(encoding="utf-8")
         else:
             doc = PLACEHOLDER.format(title=html.escape(self.title), file=self.path.name)
+        if GRAPH_MARK in doc:
+            part = self.path.with_name("graph.part.html")
+            doc = doc.replace(GRAPH_MARK, part.read_text(encoding="utf-8") if part.exists() else "", 1)
         meta = f'<meta name="expert-bus-base" content="{html.escape(self.base_url)}">'
         if '<meta name="expert-bus-base"' not in doc:
             doc = doc.replace("<head>", "<head>" + meta, 1) if "<head>" in doc else meta + doc

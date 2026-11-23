@@ -23,7 +23,7 @@ from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).resolve().parent
 IMG_DIR = HERE.parents[1] / "workswarm" / "plugin" / "app" / "public" / "img"
-NAMES = ("Team-2", "Team-3", "Team-4", "Team-5", "Team-6", "teamleader")
+NAMES = ("Team-2", "Team-3", "Team-4", "Team-5", "Team-6", "teamleader", "user-in-team")
 CARDS = ("explore.html", "readiness.html")
 SIZE = 64
 MARK = re.compile(r"/\*avatars:begin\*/.*?/\*avatars:end\*/", re.S)
