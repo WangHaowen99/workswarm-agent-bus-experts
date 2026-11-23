@@ -49,7 +49,7 @@
 ## 3. 流事件（专家 → 调用方，A2A SSE）
 
 见 `experts/expertbus_expert/stream_profile.py`。补充：
-- 第一条事件固定为 `{"type":"phase","name":"start","instance":<instanceId>,"machine":<机器名>}`。
+- 第一条事件固定为 `{"type":"phase","name":"start","instance":<instanceId>,"machine":<机器名>,"model":<模型名>}`。`model` 是专家这次用的模型（`--model`、`EXPERT_MODEL` 或 `models.env` 的 `MODEL_NAME`），不用模型的角色为空串；成员插件把它记进正式结果，卡片的节点记录显示它。
 - 工具名用小写下划线（`query_metrics`、`get_page`、`compose_table`、`render_chart`、`check_numbers`、`check_citations`）。
 - 最终产物：artifact `answer`，text part 为正文；data part `{"type":"result", ...}` 为结构化结果（指标表、引用、核验结论等）。
 - 调用方请求：A2A `SendStreamingMessage`，message 的 text 为任务说明；`message.metadata` 可带 `{session, team, member, task_id, upstream}`，专家不得依赖它。
@@ -64,7 +64,7 @@ JSON，UTF-8。时间用 ISO8601 + 毫秒，持续时间用秒（float）。
 - `GET /experts/{agent_id}` → 同上单项
 - `POST /launch` `{agent_id, machine_id, count}` → `{job_id}`；`GET /launch/{job_id}` → `{job_id, agent_id, machine_id, phases:[{phase, at}], state}`
 - `POST /connect` `{url}`（对方 agent-card 地址）→ `{agent_id, instance_id}`：读卡后代为登记并持续心跳，直到对方健康检查失败
-- `GET /events`（SSE）→ `event: <kind>`，`data: <json>`；kind：`instance.online`、`instance.offline`、`instance.heartbeat`、`launch.phase`、`machine.update`、`team.saved`、`explore.event`、`check.event`
+- `GET /events`（SSE）→ `event: <kind>`，`data: <json>`；kind：`instance.online`、`instance.offline`、`instance.heartbeat`、`launch.phase`、`machine.update`、`team.saved`、`explore.event`、`check.event`、`plan.event`（见 4.2）
 - 专家团：`GET /teams`、`GET /teams/{id}`、`POST /teams`（由 `save_team` 调用）、`DELETE /teams/{id}`；团结构：`{id, name, description, created_at, source:"loop-forest", stations:[{station, members:[{agent_id, display_name, avatar, reason, card_digest}]}]}`
 - 探索：`POST /explore` `{goal, stations?}` → `{run_id}`；`GET /explore/{run_id}` → `{run_id, state, stations:[{station, branch_id, state, candidates:[{agent_id, display_name, avatar, online, total, load, trial:{score, note}|null, decision:"chosen"|"rejected"|"pending", reason}]}], roster:[...]|null}`
 - 就绪检查：`POST /teams/{id}/check` → `{check_id}`；`GET /checks/{check_id}` → `{check_id, team_id, state, stations:[{station, members:[{agent_id, display_name, avatar, status:"checking"|"ready"|"offline"|"changed"|"replaced", replacement:{agent_id, display_name, avatar, machine, reason}|null}]}], roster:[...]|null}`；`POST /checks/{check_id}/apply` `{mode:"once"|"update"}`
@@ -84,6 +84,86 @@ JSON，UTF-8。时间用 ISO8601 + 毫秒，持续时间用秒（float）。
 - `DELETE /teams/{id}` 发 SSE `team.deleted {team_id}`。
 - 招募官（Loop Forest）的运行由服务镜像成同样的事件：`trial.start` 取自招募官 trace 的「试答 <agent_id>：…」，问题用 `trials.json`，并保证在该候选的 `trial.done` 之前；局部重探向 `POST 18310/api/explore` 显式传 `seat`（离线成员 agent_id）和 `exclude`（团里其他成员）。
 
+### 4.2 编排图与正式结果（`service/expertbus_service/runs.py`）
+
+服务是编排图和正式结果的唯一保存方。团队负责人建的任务板只是待办清单：每一步能不能执行、专家收到什么说明、结果以哪份为准，都由服务判定。服务是单进程，每次改动在事件循环里一次做完、写盘后才回复，不需要租约。
+
+**接口**（base 同上；`POST /plans/...` 都返回视图；出错时 HTTP 状态取自 `PlanError`，`detail` 是原因）
+
+| 接口 | 说明 |
+|---|---|
+| `GET /plans/source/{run_id 或 check_id}` | 探索结束（`done` 且有名单）或就绪检查结束（不在 `running` 且有名单）后，第一次请求时生成编排图，同一来源总是同一张图；返回视图。来源没结束 409，来源不存在 404 |
+| `GET /plans/{plan_id}` | 视图 |
+| `POST /plans/{plan_id}/confirm` | `proposed` → `confirmed`，在 `confirmations[]` 记一次 `{at, digest, reason:"confirm"}`（`digest` 是图形状的摘要）；其他状态下调用无副作用 |
+| `POST /plans/{plan_id}/pause` · `resume` | 置 `paused`；`proposed`、`ready`、`delivered`、`stopped` 时 409。暂停只拦还没开工的节点（判定 `wait/paused`，节点显示 `held`），已发出的调用照常做完 |
+| `POST /plans/{plan_id}/review` `{decision: "continue"\|"stop"}` | 只在审阅节点处于 `review` 时可用，否则 409；`decision` 取值不对 400 |
+| `POST /plans/{plan_id}/approve` | 只在 `ready` 时可用；写 `report.approved_at` 和 `report.approved_digest`（等于报告摘要），转 `delivered`；已交付时原样返回 |
+| `POST /plans/{plan_id}/swap` `{node_id, agent_id}` | 只对 `offline` 节点；把原专家所有还没有正式结果的节点换成新专家（任务板上的执行人不变，判定 `run` 里的 `agent_id` 是新专家），记一次确认 `reason:"swap <旧> -> <新>"`。按下按钮就是重新确认 |
+| `GET /plans/{plan_id}/report` | `text/markdown` 附件 `<plan_id>.md`：最终稿（有修订稿用修订稿）+ `## 主编定稿意见`；主编没完成时 404 |
+| `POST /claims` `{task_id, member, wait_s}` | 判定，见下。`wait_s` 默认 20、上限 25：判定为 `wait` 时最多挂起这么久，期间图一有变化就重新判定 |
+| `POST /calls/{call_id}/remote` `{remote_task_id, instance, machine}` | 拿到远端任务号立即上报 → `{ok:true}` |
+| `POST /calls/{call_id}/querying` | 开始查询原调用 → `{ok:true}`；调用和节点转 `querying` |
+| `POST /calls/{call_id}/lost` `{reason}` | 调用没拿到结果就结束了，见「断线」 |
+| `POST /calls/{call_id}/commit` `{text, result, instance, machine, model, elapsed_s}` | 提交正式结果 → `{ok:true, board:[...]}`。这一步已有另一次调用的正式结果时 → `{ok:false, duplicate:true, text, result, board}`，以已有的为准；调用已是 `lost` / `unknown` 时 409 |
+
+SSE `plan.event` `{plan_id, kind, node_id?, agent_id?}`，`kind ∈ proposed | confirmed | paused | resumed | review.continue | review.stop | delivered | swapped | node | call`。卡片收到后重新拉视图。
+
+**视图**
+
+```
+{plan_id, state, paused, goal, confirmed_at, source:{kind:"explore"|"check", id},
+ rows:[{key, label, cond, active, nodes:[node]}],
+ taken:{fail, pass, refail, repass},
+ review:{decision:null|"continue"|"stop", at?, issues:[{agent_id, rule, name, text, detail}]}|null,
+ report:{title, digest, chars, open_issues, at, approved_at?, approved_digest?}|null}
+node = {id, member, agent_id, display_name, avatar, state, active, issues, online, title,
+        inputs:[node_id], replacement:{agent_id, display_name, avatar}|null, record?}
+record = 有正式结果时 {instance, machine, model, elapsed_s, attempt, reused}；只有调用时 {attempt, instance, machine}
+```
+
+- `rows` 自上而下：`data` 查数、`ana` 分析、`chart` 图表、`draft` 写作、`check` 核验、`revise` 修订、`recheck` 复核、`review` 审阅、`final` 主编；没有节点的行不出现。`cond` 标出修订、复核、审阅三条条件行，只在核验不通过时执行。
+- `state`（图）：`proposed` → `confirmed` → `running` →（`review`）→ `ready` → `delivered`；用户选「停止」时为 `stopped`。
+- `state`（节点）：`pending`、`running`、`querying`、`done`、`skipped`、`held`、`offline`、`unknown`、`review`、`stopped`。`issues` 是核验 / 复核节点的问题数（通过为 0）；`member` 是任务板上的执行人（换人后不变），`agent_id` 是实际调用的专家；`online` 是专家在线实例数（审阅节点为 `null`）；`replacement` 是 `offline` 节点可换的同工位在线专家。
+
+**编号与存盘**
+
+- `plan_id` = `g` + `sha1(run_id 或 check_id)` 的前 6 位十六进制。
+- 节点号 = `<行>-<agent_id>`，行取 `data`、`ana`、`chart`、`draft`、`check`、`revise`、`recheck`、`final`（如 `draft-writer`、`final-editor-in-chief`）；审阅节点固定为 `review`，执行人是用户（`agent_id = "user"`）。
+- 任务板的任务号 = `<plan_id>-<节点号>`。
+- 每张图一个文件 `<state_dir>/plans/<plan_id>.json`，先写 `.<plan_id>.json.tmp` 再改名；服务启动时读回全部 `g*.json`。
+
+**图的形状**（按名单算出，确认后不变）：每行依赖上一行的全部节点；写作还依赖全部分析；主编依赖全部核验。条件行：修订（写作专家）依赖全部核验，每位核验员的复核依赖修订，审阅依赖全部复核；分支触发后主编也要等全部复核。
+
+**判定**（`POST /claims` 的返回，除 `not_in_graph` 外都带 `plan_id`、`node_id`；按下表从上到下判断）
+
+| decision | 何时 | 其他字段 |
+|---|---|---|
+| `reject` | `not_in_graph`（任务号不在任何图上，或是审阅节点）、`not_assignee`（`member` 不是这一步的执行人）、`unconfirmed`（图还没确认）、`stopped`（用户已停止）、`branch_not_taken`（条件行没有触发） | `reason, message` |
+| `reuse` | 这一步已有正式结果（重启后、重复通知时）；第一次复用记 `reused` | `text, result` |
+| `query` | 有一次没结束的调用，且报过远端任务号 | `call_id, attempt, agent_id, remote_task_id, instance` |
+| `wait` | `upstream`（`waiting_for` 列出缺的上游节点）、`review`（主编等用户审阅）、`paused`、`offline`（专家没有在线实例；节点转 `offline` 并算出 `replacement`） | `reason` |
+| `run` | 以上都不是：新建一次调用，节点转 `running`，图转 `running` | `call_id, attempt, agent_id, title, brief` |
+
+`brief` 由服务从正式结果拼出，不读任务板上的内容：普通工位是本工位说明加上游交付（正文和结构化结果）；核验 / 复核是说明加最新稿（有修订稿用修订稿）；修订是说明、第一轮核验意见和初稿；主编是说明、核验结论（分支触发时用复核结论）、用户选「继续汇总」时的未解决问题，以及最新稿。
+
+**断线**（`POST /calls/{call_id}/lost` 的 `reason`）
+
+- `not_started` / `instance_gone` / `remote_failed`：原调用不可能再出结果。调用记 `lost`，节点回 `pending`，返回重新判定的结果，通常是 `attempt` 加 1 的新 `run`。
+- `unknown`：原调用可能还在执行。调用和节点记 `unknown`，返回 `{decision:"stop", reason:"unknown", message}`，不再发新的调用。
+- 调用已经结束：`{decision:"reject", reason:"closed", message}`。
+- 已知窗口：调用已发出、还没报远端任务号时有人重新判定，服务把它当作没发出（记 `lost`）并给新的 `run`。这个窗口通常不到 1 秒。
+
+**核验结论与分支**
+
+- 结论直接取核验专家的结构化结果 `result.checks.*.rules[]`（专家进程里的确定性规则 N1–N7、C1–C2），服务不重算。没有任何规则结果按不通过处理。问题数 = 各个 `fail` 规则的 `failed` 之和（每条至少算 1）。
+- 第一轮任一核验不通过：激活修订和全部核验员的复核。之后每次 `commit` 返回的 `board` 列出这些条件任务 `{task_id, title, content, assignee, depends_on, depended_by:[主编任务号]}`，由提交核验的成员插件插进任务板。
+- 第一轮全部通过：三条条件行记 `skipped`。
+- 复核任一不通过：激活审阅（节点 `review`），图转 `review`，`review.issues` 汇总复核问题，主编的判定为 `wait/review`。用户选：
+  - `continue`：审阅记 `done`，图回 `running`；主编说明里写入未解决的问题，`report.open_issues` 等于问题数，交付件不算通过。
+  - `stop`：图转 `stopped`，之后的判定都是 `reject/stopped`，成员插件取消这条任务。
+- 复核全部通过：审阅记 `skipped`。修订最多一轮。
+- 主编提交后生成报告，图转 `ready`；用户在卡片上点「批准并交付」调 `approve`。
+
 ## 5. 节点代理协议（节点代理 → 服务）
 
 - `POST /api/nodes/heartbeat` `{node_id, name, address, region, cpu, mem, latency_ms, instances:[{agent_id, instance_id, port, pid, state}]}`，每 3 秒一次 → `{commands:[{id, kind:"launch"|"stop", agent_id, port, count}]}`
@@ -92,29 +172,39 @@ JSON，UTF-8。时间用 ISO8601 + 毫秒，持续时间用秒（float）。
 
 ## 6. 给团队负责人的 MCP 工具（服务 `/mcp`）
 
-工具返回的 `_meta.ui.resourceUri` 指向卡片；卡片是单文件 HTML（`text/html;profile=mcp-app`），`_meta.ui.csp.connectDomains` 包含 `http://127.0.0.1:18300`，卡片自己拉 `/api/explore/{id}` 或 `/api/checks/{id}` 和 `/api/events` 做实时动画。
+工具返回的 `_meta.ui.resourceUri` 指向卡片；卡片是单文件 HTML（`text/html;profile=mcp-app`），`_meta.ui.csp.connectDomains` 包含 `http://127.0.0.1:18300`，卡片自己拉 `/api/explore/{id}` 或 `/api/checks/{id}`、`/api/plans/...` 和 `/api/events` 做实时动画。
+
+负责人分两轮：`wait_team` / `wait_check` 只交回编排图的 `plan_id` 和一句 `say`，这时不拉人、不建任务；用户在卡片上确认后，`start_plan` 才交回要拉入的成员和要建的任务。
 
 | 工具 | 参数 | 返回 | 卡片 |
 |---|---|---|---|
-| `explore_team` | `goal` | `{run_id}`，立即返回 | `ui://expert-bus/explore`：探索树、候选、落工位、「保存为专家团」 |
-| `wait_team` | `run_id` | `{roster:[{station, agent_id, display_name, reason}]}`，阻塞到探索结束 | 无 |
-| `save_team` | `run_id, name` | `{team_id}`（卡片按钮调用，visibility 含 `app`） | 无 |
-| `check_team` | `team, goal?` | `{check_id}`，立即返回；`team` 可以是团 id、`eb-<团 id>` 或团名，`goal` 是用户原话，写进任务说明 | `ui://expert-bus/readiness`：就绪逐行、离线、局部重探、「仅本次 / 更新专家团」 |
-| `wait_check` | `check_id` | `{roster:[...]}` | 无 |
-| `apply_check` | `check_id, mode` | `{ok}`（卡片按钮调用） | 无 |
+| `explore_team` | `goal, stations?` | `{run_id, explorer, next}`，立即返回 | `ui://expert-bus/explore`：探索、候选、落工位，结束后显示编排图 |
+| `wait_team` | `run_id` | 阻塞到探索结束 → `{run_id, state, roster:[{station, agent_id, display_name, reason}], unfilled?, plan_id, say:"编排图已出，确认后开工。", next}`；没有名单时没有 `plan_id` 和 `say`，`next` 说明先启动专家 | 无 |
+| `save_team` | `run_id, name, description?` | `{team_id}`（卡片按钮调用，visibility 含 `app`） | 无 |
+| `check_team` | `team, goal?` | `{check_id, team_id, next}`，立即返回；`team` 可以是团 id、`eb-<团 id>` 或团名，`goal` 是用户原话 | `ui://expert-bus/readiness`：就绪逐行、离线、局部重探、「仅本次 / 更新专家团」，结束后显示编排图 |
+| `wait_check` | `check_id` | `{check_id, state, roster, changes:[{station, agent_id, status, replacement}], plan_id, say:"全员就绪，编排图已出，确认后开工。", next}` | 无 |
+| `start_plan` | `plan_id` | 用户确认后 → `{plan_id, spawn:[{member_name, display_name, cli_agent:"agentbus", desc}], tasks:[{task_id, title, assignee, depends_on, content}], say, next}`；确认前返回错误（`isError`），提示只回复「确认后开工」 | 无 |
+| `apply_check` | `check_id, mode` | `{ok, mode, team_id}`（卡片按钮调用） | 无 |
 
-拿到 roster 后，团队负责人用原生 `spawn_teammate`：`member_name = agent_id`，`display_name = 显示名`，`cli_agent = "agentbus"`，`desc` 写工位和任务。
+- `next` 的文字在 `service/expertbus_service/plan.py`：`WAIT_CONFIRM`（等确认时只回复 `say` 并结束本轮）和 `NEXT`（`build_team` → 对 `spawn` 逐个 `spawn_teammate` → 一次 `create_task(tasks=…)` → 只回复 `say`；修订和复核由系统加入；主编完成后回复「主编汇总完成，待你在卡片上批准。」）。
+- `spawn` 每项照抄给原生 `spawn_teammate`：`member_name = agent_id`，`cli_agent = "agentbus"`，`desc` 是工位和职责。
+- `tasks` 只含非条件节点，`task_id` = `<plan_id>-<节点号>`，`depends_on` 同样换成任务号（4.2）。修订、复核由提交核验的成员插件插入，负责人不建。
+- 编排图的按钮（确认开工、暂停 / 继续、换人、继续汇总 / 停止、批准并交付、下载）直接调 4.2 的 HTTP 接口，不经 MCP 工具。点「确认开工」后卡片发 `ui/message` `{role:"user", content:[{type:"text", text:"确认开工"}]}`，以用户消息唤醒负责人。
 
-`wait_team` / `wait_check` 的返回在 `roster` 之外带上派工方案（`plan.py`），负责人照抄：
-- `spawn`：`[{member_name, display_name, cli_agent:"agentbus", desc}]`；
-- `tasks`：`[{task_id, title, assignee, depends_on, content}]`，一次 `create_task(tasks=…)`。`task_id` = `<data|ana|chart|draft|check|final>-<agent_id>`，依赖：查数 → 分析（每位分析专家一个，并行）→ 图表 → 写作（也依赖全部分析）→ 核验（两个并行）→ 主编；
-- `say`：开工前那一句；`next`：怎么用以上三项。
-
-卡片 → 宿主（需要 WorkSwarm 补丁）：`ui/notifications/member-anchors` `{members:[{member_name, rect:{x,y,w,h}}]}`，rect 是卡片 iframe 内坐标；宿主在这些成员 spawned 时从锚点飞到成员列表。
+卡片 → 宿主（需要 WorkSwarm 补丁）：`ui/notifications/member-anchors` `{members:[{member_name, rect:{x,y,w,h}}]}`，rect 是卡片 iframe 内坐标；宿主在这些成员 spawned 时从锚点飞到成员列表。成员在确认后才拉入，所以锚点取编排图上节点的头像（同一成员有多个节点时取第一个，`member_name` 取节点的 `member`）：编排图出现时、点「确认开工」时各发一次，确认后 3 分钟内每次刷新视图再发一次（宿主的锚点 60 秒过期）。
 
 ## 7. WorkSwarm 侧
 
-- 第三方成员 provider 名 `agentbus`（wheel，entry point 组 `openjiuwen.harness_providers`）。member_name 即 agent_id；每轮经 Gateway `SendStreamingMessage` 调 `/a2a/agents/{agent_id}`，把第 3 节事件映射为思考（REASONING 通道）、工具卡（ItemLifecycle STARTED/COMPLETED）、正文（ANSWER 通道）；回合结束以成员身份完成任务（`OPENJIUWEN_TEAM_JOIN` + ExternalTeamClient）。流中断或实例掉线：等待 ≤15 秒让 RDC 剔除后重试一次（Gateway 会选到别的在线实例），并输出一行「实例 X 离线，已切到 Y」。
+- 第三方成员 provider 名 `agentbus`（wheel，entry point 组 `openjiuwen.harness_providers`）。member_name 即 agent_id；每轮经 Gateway `SendStreamingMessage` 调 `/a2a/agents/{agent_id}`，把第 3 节事件映射为思考（REASONING 通道）、工具卡（ItemLifecycle STARTED/COMPLETED）、正文（ANSWER 通道）；回合结束以成员身份完成任务（`OPENJIUWEN_TEAM_JOIN` + ExternalTeamClient）。
+- 团队任务只按确认后的编排图执行（4.2），成员插件每个任务按下面的顺序走：
+  1. **先判定**：调专家前 `POST /api/claims {task_id, member, wait_s:20}`。`wait` 时继续问，每种原因只在对话里输出一行（`upstream` 等上游完成、`paused` 已暂停、`review` 复核仍不通过等用户审阅、`offline` 专家已下线等用户在卡片上换人）。`reject` 时本轮失败、不重试（错误码 `GRAPH_<REASON>`）；原因是 `stopped` 时先取消这条任务。`reuse` 时不调专家，直接用正式结果完成任务。
+  2. **按服务给的说明调用**：`run` 时用判定里的 `brief` 和 `agent_id` 调专家，不用任务板上的任务内容；`message.metadata` 带 `{session, team, member, task_id}`。
+  3. **报远端任务号**：流里一出现远端任务号（或实例变化）就 `POST /api/calls/{call_id}/remote`。
+  4. **断线先查询**：流断开时，有远端任务号就先 `querying`，输出一行「连接中断，正在查询原调用，不会重做」，然后每 `probe_interval_s`（默认 1 秒）经 Gateway `GetTask`（`params:{id:<远端任务号>}`，Gateway 按任务号路由回原实例）读原调用，最长 `query_timeout_s`（默认 300 秒，环境变量 `AGENTBUS_QUERY_TIMEOUT_S`）。读到完成就用它的结果；远端任务以失败结束报 `remote_failed`；`GetTask` 出错且原实例已不在 `/api/resolve/{agent_id}` 的在线列表里报 `instance_gone`；一直没有结果报 `unknown`。没拿到远端任务号就断开报 `not_started`。判定为 `query` 时（之前的调用报过任务号）不发新调用，直接进入查询。
+  5. **lost 之后**：`POST /api/calls/{call_id}/lost {reason}`。服务给出新的 `run` 且错误可重试时，等原实例离开注册表（≤ `failover_wait_s`，默认 15 秒）后按新的 `call_id` 和 `brief` 再发一次，每轮最多重发一次，换到别的实例时输出「实例 X 离线，已切到 Y」；服务给 `stop`（`unknown`）时本轮失败，不重发（错误码 `REMOTE_UNKNOWN`）。
+  6. **提交正式结果**：`POST /api/calls/{call_id}/commit {text, result, instance, machine, model, elapsed_s}`。返回 `duplicate` 时改用服务给的正式结果。返回的 `board` 不为空时，先 `add_tasks`（成员身份的 `TeamTaskManager.add_graph`，一批原子写入；已在任务板上的跳过，所以两位核验员都提交时也只插一次；`depended_by` 让主编任务等复核），再完成自己的任务。
+  7. **服务不可用时不执行**：服务没配置（`CONTROL_MISSING`）或请求失败、返回 4xx/5xx（`CONTROL_UNAVAILABLE`，可重试）时本轮失败，不退回按任务板直接调用。服务地址取 `service_url`（环境变量 `AGENTBUS_SERVICE_URL`，默认 `http://127.0.0.1:18300`）。
+- 不在团队里的调用（没有 join 描述）不经服务：流中断或实例掉线时等待 ≤15 秒让 RDC 剔除后重试一次（Gateway 会选到别的在线实例），并输出一行「实例 X 离线，已切到 Y」。
 - 在线状态事件（需要 WorkSwarm 前端补丁）：WS 事件 `team.member.presence`，`{member_name, online:bool, instances:int, machine:str}`，由插件后端（Gateway 进程内）订阅服务 `/api/events` 后广播；前端按 member_name 在头像右下角画点。
 - 插件 `expert-bus` 只贡献「专家管理 → 在线专家」页签（补丁 c 的 `agent-management:` 槽位），不占导航栏；新连上的客户端在 2 秒内单独收到一份在线状态快照。
 - 成员把专家的正文写进团队共享产物目录（`<team-context>` 里的「最终产物目录」）：`<task_id>-<agent_id>.md`，完成说明第一行是这个路径。
