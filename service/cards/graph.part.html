@@ -469,7 +469,8 @@ window.EBGraph = (() => {
   }
 
   window.addEventListener('resize', () => { if (G.view) requestAnimationFrame(() => { fitRows(); drawEdges(); if (joining()) anchors(); }); });
-  return { attach };
+  // planId: which graph the card shows (end-to-end checks read the plan through the service with it)
+  return { attach, get planId() { return G.pid; } };
 })();
 </script>
 <!-- graph:end -->

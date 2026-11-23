@@ -1,12 +1,16 @@
 """End-to-end run of the two expert-bus stories in the source-run WorkSwarm (Playwright, 1440x900).
 
     /tmp/pwvenv/bin/python e2e_stories.py online            # 在线专家 tab (experts.png / launch.gif)
-    /tmp/pwvenv/bin/python e2e_stories.py story1 [--record]  # first run: explore → team → six stations
-    /tmp/pwvenv/bin/python e2e_stories.py story2 [--record]  # saved team, chart stopped → readiness → visualizer
+    /tmp/pwvenv/bin/python e2e_stories.py story1 [--record] [--pause] [--offline chart]
+                                                  # first run: explore → graph → 确认开工 → stations → 批准并交付
+    /tmp/pwvenv/bin/python e2e_stories.py story2 [--record]  # saved team, chart stopped → readiness → visualizer → graph
     /tmp/pwvenv/bin/python e2e_stories.py teams              # the saved team: plugin drawer + native 专家团
 
 Screenshots (and the screen recording with --record) go to .local/e2e/<story>/;
 timeline.json there lists each key moment with its time since the message was sent.
+Both stories stop at the graph until the card's 确认开工 is clicked (checked: no member joins, the plan stays
+proposed), and end with 批准并交付. --pause clicks 暂停 once 查数 is done and 继续 20 s later (held nodes are
+noted); --offline <agent> stops that expert after 确认开工 and clicks the card's 换成… once its node is offline.
 story1 ends by saving the explored team as 年报经营分析团 (the card's 保存为专家团); story2 stops the
 chart expert first (POST /api/stop) and starts from the native 专家团 (专家管理 → 我的专家 → 专家团 → 使用).
 Needs: expert-bus service :18300, node agent, experts launched through it, WorkSwarm :27103.
@@ -30,7 +34,7 @@ OUT = Path(__file__).resolve().parents[3] / ".local" / "e2e"
 GOAL = "编制工行 2025 年报的「经营分析」章节，交付前要过数值和引用核验。"
 GOAL2 = "编制工行 2025 年报的「经营分析」章节。"  # run.gif uses 建行; only ICBC 2025 data is indexed
 TEAM = "年报经营分析团"
-DONE = "待你批准"
+DONE = "待你在卡片上批准"  # the leader's last line (service/expertbus_service/plan.py NEXT)
 
 
 def api(method: str, path: str, body: dict | None = None) -> Any:
@@ -113,6 +117,79 @@ async def wait_card(run: Run, needle: str, timeout: float) -> bool:
 MEMBERS = "document.querySelectorAll('[data-testid=team-area-member-item]').length"
 
 
+async def press_in_card(run: Run, selector: str, timeout: float) -> bool:
+    """Click the first element matching ``selector`` in any card frame (the graph's buttons carry data-act)."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        for frame in run.page.frames[1:]:
+            try:
+                btn = frame.locator(selector)
+                if await btn.count():
+                    await btn.first.scroll_into_view_if_needed()
+                    await btn.first.click()
+                    return True
+            except Exception:  # noqa: BLE001 - detached or cross-origin frame
+                continue
+        await asyncio.sleep(0.5)
+    return False
+
+
+async def plan_of_card(page: Page) -> dict[str, Any] | None:
+    """The plan the card's graph shows, read from the service (window.EBGraph.planId)."""
+    for frame in page.frames[1:]:
+        try:
+            pid = await frame.evaluate("window.EBGraph ? window.EBGraph.planId : ''")
+        except Exception:  # noqa: BLE001
+            continue
+        if pid:
+            return api("GET", f"/plans/{pid}")
+    return None
+
+
+def node_states(plan: dict[str, Any] | None, state: str) -> list[str]:
+    return [n["id"] for r in (plan or {}).get("rows", []) for n in r["nodes"] if n["state"] == state]
+
+
+async def allow_if_asked(run: Run, shot: str) -> None:
+    """The host may ask before a card acts (拒绝 / 在此应用中始终允许 / 允许)."""
+    allow = run.page.get_by_role("button", name="允许", exact=True)
+    try:
+        await allow.first.wait_for(timeout=8000)
+        await run.shot(shot)
+        await allow.first.click()
+    except Exception:  # noqa: BLE001 - nothing asked
+        pass
+
+
+async def confirm(run: Run, offline: str = "") -> None:
+    """The graph shows with 确认开工 and nothing starts before the click; then the click starts the run."""
+    page = run.page
+    if not await wait_card(run, "确认开工", 240):
+        await run.shot("no-graph")
+        return
+    await page.wait_for_timeout(1500)
+    await run.shot("graph-proposed")
+    await page.wait_for_timeout(20000)  # the leader's turn ends on one line; nobody may join meanwhile
+    plan = await plan_of_card(page)
+    await run.shot("before-confirm", f"plan={plan and plan['state']} members={await page.evaluate(MEMBERS)}")
+    if not await press_in_card(run, "[data-act=confirm]", 10):
+        print("no 确认开工 button found", flush=True)
+        return
+    await allow_if_asked(run, "confirm-approval")
+    await page.wait_for_timeout(1500)
+    await run.shot("graph-confirmed", f"plan={(await plan_of_card(page) or {}).get('state')}")
+    if offline:
+        print("stopped", offline, api("POST", "/stop", {"agent_id": offline, "machine_id": "mac-local"}), flush=True)
+
+
+async def approve(run: Run) -> None:
+    if await press_in_card(run, "[data-act=approve]", 120):
+        await run.page.wait_for_timeout(1500)
+        await run.shot("delivered", f"plan={(await plan_of_card(run.page) or {}).get('state')}")
+    else:
+        await run.shot("no-approve")
+
+
 async def collapse_sidebar(page: Page) -> None:
     btn = page.locator('[data-testid=multi-session-sidebar-collapse]')
     if await btn.count():
@@ -171,10 +248,11 @@ async def click_text_in(page: Page, text: str, min_x: int = 0, max_y: int = 10_0
     return False
 
 
-async def follow(run: Run, timeout: float) -> None:
-    """Key moments while the stations run: analysts working (one member's stream), task list, done."""
+async def follow(run: Run, timeout: float, pause: bool = False, swap: bool = False) -> None:
+    """Key moments while the stations run: analysts working (one member's stream), task list, done;
+    with ``pause`` 暂停 / 继续 once, with ``swap`` the card's 换成… for an expert that went offline."""
     page = run.page
-    streamed = tasks = False
+    streamed = tasks = paused = swapped = False
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         body = await run.text()
@@ -189,6 +267,22 @@ async def follow(run: Run, timeout: float) -> None:
                     break
             await run.shot("member-stream")
             streamed = True
+            continue
+        if streamed and pause and not paused and await press_in_card(run, "[data-act=pause]", 5):
+            paused = True
+            await page.wait_for_timeout(20000)
+            await run.shot("paused", f"held={node_states(await plan_of_card(page), 'held')}")
+            await press_in_card(run, "[data-act=resume]", 10)
+            await page.wait_for_timeout(1500)
+            await run.shot("resumed")
+            continue
+        if swap and not swapped and await wait_card(run, "已下线", 1):
+            await page.wait_for_timeout(1500)
+            await run.shot("expert-offline", f"offline={node_states(await plan_of_card(page), 'offline')}")
+            if await press_in_card(run, "[data-act=swap]", 30):
+                swapped = True
+                await page.wait_for_timeout(2000)
+                await run.shot("swapped")
             continue
         if streamed and not tasks and "「分析」" in body:
             if await click_text_in(page, "任务", min_x=500, max_y=70):
@@ -208,7 +302,7 @@ async def follow(run: Run, timeout: float) -> None:
 
 
 # ---- stories -----------------------------------------------------------------------------------
-async def story1(run: Run) -> None:
+async def story1(run: Run, pause: bool = False, offline: str = "") -> None:
     page = run.page
     await page.goto(UI + "/chat/new", wait_until="networkidle")
     await collapse_sidebar(page)
@@ -222,12 +316,14 @@ async def story1(run: Run) -> None:
         await run.shot("explore-card")
         if await wait_card(run, "试答中", 60):
             await run.shot("explore-trial")
+    await confirm(run, offline)
     if await run.wait(f"{MEMBERS} > 1", 240, 0.2):
         await page.wait_for_timeout(400)
         await run.shot("members-fly-in")
     if await run.wait(f"{MEMBERS} >= 9", 60):
         await run.shot("members-joined")
-    await follow(run, 1500)
+    await follow(run, 1500, pause=pause, swap=bool(offline))
+    await approve(run)
     await save_team(run)
 
 
@@ -235,28 +331,22 @@ async def save_team(run: Run) -> None:
     """Click 保存为专家团 in the explore card, name the team and allow the card's tool call."""
     page = run.page
     for frame in page.frames:
-        btn = frame.locator("#save")
+        btn = frame.locator(".savectl button")  # in the graph footer while the graph is proposed or delivered
         try:
             if not await btn.count():
                 continue
         except Exception:  # noqa: BLE001 - detached frame
             continue
-        await btn.scroll_into_view_if_needed()
-        await btn.click()
-        await frame.locator("#nm").fill(TEAM)
-        await frame.locator("#ok").click()
+        await btn.first.scroll_into_view_if_needed()
+        await btn.first.click()
+        await frame.locator(".savectl input").fill(TEAM)
+        await frame.locator(".savectl [data-ok]").click()
         break
     else:
         print("no 保存为专家团 button found", flush=True)
         return
-    # the host asks before an app calls a tool: 拒绝 / 在此应用中始终允许 / 允许
-    allow = page.get_by_role("button", name="允许", exact=True)
-    try:
-        await allow.first.wait_for(timeout=15000)
-        await run.shot("save-approval")
-        await allow.first.click()
-    except Exception:  # noqa: BLE001 - no approval asked
-        pass
+    # the host asks before an app calls a tool
+    await allow_if_asked(run, "save-approval")
     for _ in range(30):
         if any(t["name"] == TEAM for t in api("GET", "/teams")):
             break
@@ -324,12 +414,14 @@ async def story2(run: Run) -> None:
         await run.shot("readiness-offline")
     if await run.wait("document.body.innerText.includes('全员就绪')", 180):
         await run.shot("readiness-replaced")
+    await confirm(run)
     if await run.wait(f"{MEMBERS} > 1", 300, 0.2):
         await page.wait_for_timeout(400)
         await run.shot("members-fly-in")
     if await run.wait(f"{MEMBERS} >= 9", 60):
         await run.shot("members-joined")
     await follow(run, 1500)
+    await approve(run)
 
 
 async def online(run: Run) -> None:
@@ -367,6 +459,8 @@ async def main() -> None:
     ap.add_argument("--session", default="", help="save: the story1 session whose explore card saves the team")
     ap.add_argument("--record", action="store_true")
     ap.add_argument("--headed", action="store_true")
+    ap.add_argument("--pause", action="store_true", help="story1: 暂停 after 查数, 继续 20 s later")
+    ap.add_argument("--offline", default="", help="story1: stop this expert after 确认开工 and swap it on the card")
     args = ap.parse_args()
     out = OUT / args.story
     async with async_playwright() as p:
@@ -380,8 +474,10 @@ async def main() -> None:
         try:
             if args.story == "save":
                 await save_only(run, args.session)
+            elif args.story == "story1":
+                await story1(run, pause=args.pause, offline=args.offline)
             else:
-                await {"online": online, "teams": teams, "story1": story1, "story2": story2}[args.story](run)
+                await {"online": online, "teams": teams, "story2": story2}[args.story](run)
         finally:
             await ctx.close()
             await browser.close()
