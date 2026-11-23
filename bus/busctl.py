@@ -11,6 +11,7 @@ otherwise intercept 127.0.0.1 traffic.
     python bus/busctl.py clients     # expert.json / caller.json for other components
     python bus/busctl.py users       # demo login users, their roles and what each role may call
     python bus/busctl.py token USER  # print a fresh login token of a demo user (a secret)
+    python bus/busctl.py login USER  # log this WorkSwarm in as USER (.local/bus/login.json)
     python bus/busctl.py status
 """
 from __future__ import annotations
@@ -357,6 +358,29 @@ def cmd_token(args: argparse.Namespace) -> None:
     print(user_token(args.user))
 
 
+def cmd_login(args: argparse.Namespace) -> None:
+    """Write the login file the agentbus member provider reads (AGENTBUS_USER_LOGIN).
+
+    One person per WorkSwarm: every expert call this WorkSwarm makes then carries
+    that person's token. The provider refreshes it and writes rotated refresh
+    tokens back; when the login session ends, run this again.
+    """
+    users, ident = load("users.json"), load("identity.json")
+    if args.user not in users:
+        raise SystemExit(f"unknown demo user {args.user!r}; run busctl users first")
+    r = session().post(ident["token_url"], timeout=15, data={
+        "grant_type": "password", "client_id": LOGIN, "username": args.user, "password": users[args.user]["password"]})
+    r.raise_for_status()
+    payload = r.json()
+    token_url = ident["token_url"].replace("127.0.0.1", args.host) if args.host else ident["token_url"]
+    out = Path(args.out) if args.out else LOCAL / "login.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({"token_url": token_url, "client_id": LOGIN, "refresh_token": payload["refresh_token"],
+                               "username": args.user, "user_id": users[args.user]["id"]}, indent=2), encoding="utf-8")
+    out.chmod(0o600)
+    print(json.dumps({"login": str(out), "user": args.user}))
+
+
 def cmd_status(_: argparse.Namespace) -> None:
     sec = load("secrets.json")
     ep = endpoints(sec)
@@ -389,10 +413,15 @@ def main() -> None:
     sub.add_parser("users")
     t = sub.add_parser("token")
     t.add_argument("user")
+    lg = sub.add_parser("login")
+    lg.add_argument("user")
+    lg.add_argument("--out", default="", help="login file (default .local/bus/login.json)")
+    lg.add_argument("--host", default="", help="rewrite 127.0.0.1 in the token URL, as clients --host does")
     sub.add_parser("status")
     args = p.parse_args()
     {"init": cmd_init, "identity": cmd_identity, "configure": cmd_configure, "grant": cmd_grant,
-     "clients": cmd_clients, "users": cmd_users, "token": cmd_token, "status": cmd_status}[args.cmd](args)
+     "clients": cmd_clients, "users": cmd_users, "token": cmd_token,
+     "login": cmd_login, "status": cmd_status}[args.cmd](args)
 
 
 if __name__ == "__main__":

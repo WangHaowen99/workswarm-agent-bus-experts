@@ -25,6 +25,12 @@ EXPERT_BUS_URL="${EXPERT_BUS_URL:-http://127.0.0.1:18300}"
 EXPERT_BUS_MCP_URL="${EXPERT_BUS_MCP_URL:-$EXPERT_BUS_URL/mcp}"
 AGENTBUS_CALLER_CONFIG="${AGENTBUS_CALLER_CONFIG:-$DEMO_DIR/.local/bus/caller.json}"
 AGENTBUS_SERVICE_URL="${AGENTBUS_SERVICE_URL:-$EXPERT_BUS_URL}"
+# Whose calls: with a login file (busctl.py login <user>) expert calls carry that person's
+# token, so experts that serve each user their own data know who is asking (contracts §8).
+AGENTBUS_USER_LOGIN="${AGENTBUS_USER_LOGIN:-}"
+if [ -z "$AGENTBUS_USER_LOGIN" ] && [ -f "$DEMO_DIR/.local/bus/login.json" ]; then
+  AGENTBUS_USER_LOGIN="$DEMO_DIR/.local/bus/login.json"
+fi
 
 SWARM_PY="$SWARM_SRC/.venv/bin/python"
 FRONTEND_DIR="$SWARM_SRC/jiuwenswarm/channels/web/frontend"

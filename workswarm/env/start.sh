@@ -57,7 +57,7 @@ export JIUWENSWARM_AGENT_SERVER_PORT="$SWARM_AGENT_SERVER_PORT"
 export JIUWENSWARM_FRONTEND_PORT="$SWARM_FRONTEND_PORT"
 export JIUWENSWARM_OFFICE_TLS_PORT="$SWARM_OFFICE_TLS_PORT"
 # agentbus members (provider runs in the agent server's worker) reach the bus and the service.
-export AGENTBUS_CALLER_CONFIG AGENTBUS_SERVICE_URL
+export AGENTBUS_CALLER_CONFIG AGENTBUS_SERVICE_URL AGENTBUS_USER_LOGIN
 # Local hops bypass the Privoxy proxy; the model endpoint still uses it.
 export NO_PROXY="127.0.0.1,localhost,::1${NO_PROXY:+,$NO_PROXY}"
 export no_proxy="$NO_PROXY"
