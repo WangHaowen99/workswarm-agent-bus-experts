@@ -1,4 +1,5 @@
-// 专家团 (team-saved.png): saved teams, members by station with live online counts.
+// 专家团 (team-saved.png): saved teams; the drawer shows the graph the roster gets (design 11)
+// with live online dots, or members by station when the stations are not the six.
 // 重新探索 / 使用该专家团 start a task: the page (same-origin iframe) asks the WorkSwarm
 // host for a new 集群模式 conversation with the expert-team skill chip and the request
 // text in the input (host event jiuwen:new-conversation); outside the host the text is copied.
@@ -6,6 +7,7 @@ import { useState } from "react";
 import { useEsc } from "../online/ExpertDrawer";
 import { avatarUrl, type Store } from "../store";
 import type { Expert, Team } from "../types";
+import { TeamGraph } from "./TeamGraph";
 
 function onlineOf(team: Team, store: Store) {
   const known = team.stations.flatMap((s) => s.members).map((m) => store.expert(m.agent_id)).filter((e): e is Expert => !!e);
@@ -66,14 +68,17 @@ function TeamDrawer({ store, team, onClose }: { store: Store; team: Team; onClos
     if (startInHost(text)) { onClose(); return; }
     try { await navigator.clipboard.writeText(text); store.toast("已复制，到任务里发送"); } catch { store.toast(text); }
   };
+  const graph = team.graph?.rows.length ? team.graph : null;
+  const reasons = Object.fromEntries(team.stations.flatMap((s) => s.members).filter((m) => whyOf(m.reason)).map((m) => [m.agent_id, whyOf(m.reason)]));
   return (
     <div className="dw" data-testid="team-drawer">
       <div className="mask" onClick={onClose} />
-      <div className="drawer">
+      <div className={`drawer${graph ? " wide" : ""}`}>
         <div className="hd"><img className="ic" src={avatarUrl(team.avatar ?? "teamleader")} alt="" />
           <div className="nm"><div className="a">{team.name}</div>{meta && <div className="b">{meta}</div>}</div>
           <button className="x" aria-label="关闭" onClick={onClose}>×</button></div>
         <div className="desc">{team.description}</div>
+        {graph ? <div className="gbox"><TeamGraph graph={graph} store={store} reasons={reasons} /></div> : <>
         <div className="sec">专家团成员</div>
         <div className="members">{team.stations.map((s) => (
           <div className="station" key={s.station}><span className="lb">{s.station}</span>
@@ -88,7 +93,7 @@ function TeamDrawer({ store, team, onClose }: { store: Store; team: Team; onClos
               );
             })}</div>
           </div>
-        ))}</div>
+        ))}</div></>}
         <div className="acts">
           <button onClick={() => void act(`重新探索专家团「${team.name}」：${team.description}`)}>重新探索</button>
           <button className="pri" onClick={() => void act(`用专家团「${team.name}」完成：`)}>使用该专家团</button>

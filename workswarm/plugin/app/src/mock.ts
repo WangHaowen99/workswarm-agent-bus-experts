@@ -2,7 +2,7 @@
 // (launch.html machines, experts.html / experts-detail.png experts,
 // team-saved.html teams); a launch replays launch.html's phase timing.
 import type { Api, EventFn } from "./api";
-import type { Expert, LaunchJobView, Machine, Overview, Phase, Snapshot, Team } from "./types";
+import type { Expert, GraphView, LaunchJobView, Machine, Overview, Phase, Snapshot, Team } from "./types";
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const iso = () => new Date().toISOString();
@@ -61,6 +61,26 @@ const member = (agent_id: string, reason = "") => {
   return { agent_id, display_name: r[1], avatar: r[2], reason, card_digest: "mock" };
 };
 
+// GET /api/teams adds the graph of each roster (runs.Plans.preview); the PPT team's stations are not the six: no rows.
+function annualGraph(): GraphView {
+  const people: [string, string[]][] = [["data", ["material"]], ["ana", ["finance-analyst", "risk-analyst", "capital-analyst"]], ["chart", ["chart"]],
+    ["draft", ["writer"]], ["check", ["numeric-checker", "citation-checker"]], ["revise", ["writer"]],
+    ["recheck", ["numeric-checker", "citation-checker"]], ["review", ["user"]], ["final", ["editor-in-chief"]]];
+  const label: Record<string, string> = { data: "查数", ana: "分析", chart: "图表", draft: "写作", check: "核验", revise: "修订", recheck: "复核", review: "审阅", final: "主编" };
+  const id = (row: string, aid: string) => (row === "review" ? "review" : `${row}-${aid}`);
+  const ids = (row: string) => people.find(([r]) => r === row)![1].map((aid) => id(row, aid));
+  const inputs: Record<string, string[]> = { data: [], ana: ids("data"), chart: ids("ana"), draft: [...ids("ana"), ...ids("chart")], check: ids("draft"),
+    revise: ids("check"), recheck: ids("revise"), review: ids("recheck"), final: ids("check") };
+  return { rows: people.map(([row, aids]) => {
+    const cond = ["revise", "recheck", "review"].includes(row);
+    return { key: row, label: label[row], cond, active: !cond, nodes: aids.map((aid) => {
+      const r = ROWS.find((x) => x[0] === aid);
+      return { id: id(row, aid), member: aid, agent_id: aid, display_name: r ? r[1] : "你", avatar: r ? r[2] : "", state: "pending",
+        active: !cond, inputs: inputs[row], title: `${label[row]}：${r ? r[1] : "审阅"}` };
+    }) };
+  }) };
+}
+
 function teams(): Team[] {
   return [
     { id: "team-annual", name: "年报经营分析团", description: "银行年报经营分析章节：查数、分析、图表、写作、核验、主编。",
@@ -72,7 +92,7 @@ function teams(): Team[] {
         { station: "写作", members: [member("writer")] },
         { station: "核验", members: [member("numeric-checker"), member("citation-checker")] },
         { station: "主编", members: [member("editor-in-chief")] },
-      ] },
+      ], graph: annualGraph() },
     { id: "team-ppt", name: "PPT 生成专家团", description: "从目标、受众和材料出发设计 PPT 叙事、页面与演讲提示。",
       created_at: "2026-11-18T10:05:00.000+08:00", source: "manual", avatar: "Team-3",
       stations: [

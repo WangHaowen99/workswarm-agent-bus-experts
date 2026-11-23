@@ -640,6 +640,21 @@ class Plans:
                            "machine": calls[-1].get("machine")}
         return v
 
+    def preview(self, roster: list[dict[str, Any]], goal: str = "") -> dict[str, Any]:
+        """The graph a roster gets, without states (a saved team's detail page): the rows of ``view``.
+        Stations outside the six give no rows."""
+        nodes = self._nodes(roster, goal) if roster else []
+        rows = []
+        for key, label in ROWS:
+            row = [n for n in nodes if n["row"] == key]
+            if row:
+                rows.append({"key": key, "label": label, "cond": key in COND_ROWS, "active": key not in COND_ROWS,
+                             "nodes": [{"id": n["id"], "member": n["member"], "agent_id": n["agent_id"],
+                                        "display_name": n["display_name"], "avatar": n["avatar"], "state": "pending",
+                                        "active": n["active"], "inputs": n["depends_on"], "title": n["title"]}
+                                       for n in row]})
+        return {"rows": rows}
+
     def report_text(self, plan_id: str) -> str:
         p = self.get(plan_id)
         if not p.get("report"):

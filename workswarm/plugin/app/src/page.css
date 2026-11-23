@@ -181,6 +181,32 @@ img { -webkit-user-drag: none; user-select: none; }
 .dw .acts button.pri { background: #111; color: #fff; border-color: #111; }
 
 /* ---- 专家团 (team-saved.html) ---- */
+/* team drawer graph (design 11): the card graph's compact rows without run states, an online dot per expert */
+.dw .drawer.wide { width: 508px; }
+.dw .gbox { border: 1px solid #ececec; border-radius: 12px; padding: 8px 14px 4px; }
+.tg { position: relative; padding: 4px 0 8px; }
+.tg-edges { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.tg-row { display: flex; align-items: center; height: 42px; position: relative; }
+.tg-lb { width: 34px; font-size: 12px; color: #8a8a8a; flex-shrink: 0; }
+.tg-row.cond .tg-lb { color: #b9b9be; }
+.tg-ns { flex: 1; display: flex; justify-content: center; gap: 8px; min-width: 0; }
+.tg-row.lane .tg-ns { padding-right: 64px; }
+.tg-node { height: 30px; border: 1px solid #e2e3e8; border-radius: 15px; background: #fff; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 4px;
+  font-size: 12px; position: relative; z-index: 1; white-space: nowrap; min-width: 0; }
+.tg-av { position: relative; width: 22px; height: 22px; flex-shrink: 0; }
+.tg-av img { width: 22px; height: 22px; border-radius: 50%; display: block; }
+.tg-dot { position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid #fff; background: var(--ok, #22a06b); }
+.tg-dot.off { background: #b8b8b8; }
+.tg-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tg-row.tight .tg-sfx { display: none; }
+.tg-row.tight .tg-ns { gap: 4px; }
+.tg-row.tight .tg-node { gap: 4px; padding: 0 7px 0 3px; }
+.tg-node.cond { border-style: dashed; background: #fafafb; color: #a3a3aa; }
+.tg-node.cond img { opacity: .45; filter: grayscale(.6); }
+.tg-node.away { color: #999; }
+.tg-node.away img { filter: grayscale(1); opacity: .5; }
+.tg-label { position: absolute; font-size: 11px; color: #9a9aa2; background: #fff; padding: 0 3px; line-height: 14px; z-index: 1; white-space: nowrap; }
+.tg-label.cold { color: #c8c8ce; }
 .tm .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; max-width: 900px; }
 .tm .tcard { border: 1px solid #e8e8e8; border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-height: 168px; }
 .tm .tcard.sel { border-color: #9db8f0; box-shadow: 0 0 0 3px #eef3fe; }

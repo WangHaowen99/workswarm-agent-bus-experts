@@ -31,9 +31,18 @@ export interface Expert {
 
 export interface TeamMember { agent_id: string; display_name: string; avatar: string; reason?: string; card_digest?: string }
 
+export interface GraphNode {
+  id: string; member: string; agent_id: string; display_name: string; avatar: string;
+  state: string; active: boolean; inputs: string[]; title: string;
+}
+export interface GraphRow { key: string; label: string; cond: boolean; active: boolean; nodes: GraphNode[] }
+/** The graph a roster gets (contracts §4.2 view rows, no states); no rows when the stations are not the six. */
+export interface GraphView { rows: GraphRow[] }
+
 export interface Team {
   id: string; name: string; description: string; created_at: string; source: string; avatar?: string;
   stations: { station: string; members: TeamMember[] }[];
+  graph?: GraphView;
 }
 
 export interface Snapshot { overview: Overview; machines: Machine[]; experts: Expert[] }

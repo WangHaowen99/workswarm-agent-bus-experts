@@ -103,7 +103,13 @@ async def test_explore_team_check_endpoints(services, rdc, gateway, client):
     assert view["state"] == "done" and len(view["stations"]) == 6 and view["roster"]
     team = (await client.post("/api/teams", json={"run_id": run_id, "name": "年报团"})).json()
     assert team["source"] == "loop-forest" and team["stations"][0]["station"] == "查数"
-    assert (await client.get("/api/teams")).json()[0]["id"] == team["id"]
+    listed = (await client.get("/api/teams")).json()[0]
+    assert listed["id"] == team["id"]
+    # the detail page draws the graph the roster gets: six stations plus the three branch rows
+    rows = {r["key"]: r for r in listed["graph"]["rows"]}
+    assert list(rows) == ["data", "ana", "chart", "draft", "check", "revise", "recheck", "review", "final"]
+    assert rows["revise"]["cond"] and not rows["revise"]["active"] and rows["final"]["nodes"][0]["state"] == "pending"
+    assert (await client.get(f"/api/teams/{team['id']}")).json()["graph"] == listed["graph"]
     check_id = (await client.post(f"/api/teams/{team['id']}/check")).json()["check_id"]
     await services.checks.wait(check_id, timeout=5)
     chk = (await client.get(f"/api/checks/{check_id}")).json()

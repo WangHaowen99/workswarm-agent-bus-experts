@@ -59,6 +59,11 @@ class Services:
                                       check.roster, team_id=check.team_id)
         raise PlanError(f"unknown exploration or check {source_id}", 404)
 
+    def team_view(self, team: dict[str, Any]) -> dict[str, Any]:
+        """A saved team plus the graph its roster gets (saving the roster saves the graph)."""
+        roster = [{"station": st["station"], **m} for st in team.get("stations") or [] for m in st.get("members") or []]
+        return {**team, "graph": self.plans.preview(roster, str(team.get("description") or ""))}
+
     def save_team(self, run_id: str, name: str, description: str = "") -> dict[str, Any]:
         run = self.explore.runs[run_id]
         if run.state != "done":
@@ -217,11 +222,11 @@ def api_router(s: Services) -> APIRouter:
     # ---- teams, explore, check ------------------------------------------------------------------
     @r.get("/teams")
     async def teams() -> list[dict[str, Any]]:
-        return s.teams.list()
+        return [s.team_view(t) for t in s.teams.list()]
 
     @r.get("/teams/{team_id}")
     async def team(team_id: str) -> dict[str, Any]:
-        return need(s.teams.get(team_id), "team")
+        return s.team_view(need(s.teams.get(team_id), "team"))
 
     @r.post("/teams")
     async def create_team(body: dict[str, Any] = Body(...)) -> dict[str, Any]:

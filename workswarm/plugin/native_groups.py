@@ -60,9 +60,11 @@ def leader_md(team: dict[str, Any], display_name: str) -> str:
             "用户在这个专家团里提出的任务，都按「二、已有专家团」执行。**不要调用 explore_team**：这个团已经探索并保存过，"
             "要做的是检查它现在是否就绪。\n\n"
             f"1. 第一步调用 `check_team(team=\"{team['id']}\", goal=<用户原话>)`，就绪检查以卡片显示，不要复述。\n"
-            "2. `wait_check(check_id)`；离线成员已被替补，只拉入它返回的 `spawn` 里的专家。\n"
-            "3. 照抄返回：对 `spawn` 每一项调用 `spawn_teammate`（同一轮发出，不用 `view_experts` / `spawn_expert`），"
-            "再一次 `create_task(tasks=<tasks>)`；只回复 `say` 这一句，结束本轮。\n")
+            "2. `wait_check(check_id)`：返回里有 `plan_id` 时，编排图和「确认开工」按钮已显示在卡片里，只回复 `say` 这一句，"
+            "结束本轮；这一轮不拉成员、不建任务。\n"
+            "3. 对话里收到「确认开工」后调用 `start_plan(plan_id)`，照抄返回：对 `spawn` 每一项调用 `spawn_teammate`"
+            "（同一轮发出，不用 `view_experts` / `spawn_expert`；离线成员已被替补，只拉入 `spawn` 里的专家），"
+            "再一次 `create_task(tasks=<tasks>)`；只回复 `say` 这一句，结束本轮。修订和复核任务由系统加入任务板，不要自己建。\n")
 
 
 def _write(path: Path, data: Any) -> None:
