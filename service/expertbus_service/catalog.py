@@ -191,6 +191,11 @@ class CapabilityCatalog:
     def __contains__(self, cap_id: object) -> bool:
         return cap_id in self.capabilities
 
+    def name_of(self, cap_id: str) -> str:
+        """The catalog name people read (「查客户资料」); the id itself when the catalog does not know it."""
+        cap = self.capabilities.get(cap_id)
+        return cap.name if cap else cap_id
+
 
 def load_capabilities(path: Path | None) -> CapabilityCatalog:
     """The platform's capability catalog; a missing or unreadable file gives an empty catalog."""

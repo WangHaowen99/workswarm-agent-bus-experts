@@ -50,11 +50,11 @@ def cap_card(agent_id: str, name: str, avatar: str, capabilities: list[str], fam
     return json.dumps(body, ensure_ascii=False)
 
 
-def user_token(sub: str, username: str) -> str:
-    """A JWT-shaped login token (the fake RDC knows it by its exact text)."""
+def user_token(sub: str, username: str, **claims: Any) -> str:
+    """A JWT-shaped login token (the fake RDC knows it by its exact text); ``claims`` such as ``name``."""
     def b64(obj: dict[str, Any]) -> str:
-        return base64.urlsafe_b64encode(json.dumps(obj).encode()).decode().rstrip("=")
-    return f"{b64({'alg': 'none'})}.{b64({'sub': sub, 'preferred_username': username})}.sig"
+        return base64.urlsafe_b64encode(json.dumps(obj, ensure_ascii=False).encode()).decode().rstrip("=")
+    return f"{b64({'alg': 'none'})}.{b64({'sub': sub, 'preferred_username': username, **claims})}.sig"
 
 
 class FakeRdc:
@@ -102,8 +102,8 @@ class FakeRdc:
         self.cards[agent_id] = raw
         self.instances.setdefault(agent_id, [])
 
-    def login(self, sub: str, username: str, roles: list[str], allowed: set[str]) -> str:
-        token = user_token(sub, username)
+    def login(self, sub: str, username: str, roles: list[str], allowed: set[str], **claims: Any) -> str:
+        token = user_token(sub, username, **claims)
         self.users[token] = {"user_id": sub, "roles": roles, "allowed": set(allowed)}
         return token
 

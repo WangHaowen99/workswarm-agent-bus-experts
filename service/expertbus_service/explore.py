@@ -467,8 +467,10 @@ class ExploreService:
             if token and initiator is None:
                 initiator = await verify(token, self.selections.verifier if self.selections else None)
             explorer = await self.pick(steps=True)
+            assert self.selections is not None  # parse_steps needs its catalog
+            named = [{**s.public(), "capability_name": self.selections.catalog.name_of(s.capability)} for s in parsed]
             run = Run(run_id="run-" + uuid.uuid4().hex[:10], goal=goal, branches=step_branches(parsed),
-                      explorer=explorer.name, steps=[s.public() for s in parsed], initiator=initiator)
+                      explorer=explorer.name, steps=named, initiator=initiator)
             run._steps, run._token = parsed, token
         self.runs[run.run_id] = run
         self.spawn(self._drive(run, explorer))
@@ -508,7 +510,7 @@ class ExploreService:
     async def _drive_steps(self, run: Run, explorer: Explorer, emit: Emit) -> None:
         assert self.selections is not None
         emit("run.start", goal=run.goal, stations=[b.station for b in run.branches], explorer=explorer.name,
-             steps=[{"key": s["key"], "title": s["title"], "capability": s["capability"]} for s in run.steps or []],
+             steps=[{k: s.get(k) for k in ("key", "title", "capability", "capability_name")} for s in run.steps or []],
              selection_id=run.run_id)
         token, run._token = run._token, None
         sel = self.selections.open(run.run_id, "explore", run.goal, run._steps, run.initiator, token, emit,

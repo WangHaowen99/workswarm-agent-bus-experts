@@ -117,6 +117,14 @@ async def test_builtin_explorer_runs_the_three_gates_per_step(services, rdc, eve
     assert rec["require_initiator"] is False and any("unknown" in n for n in rec["notes"])
     got = (await client.get(f"/api/selections/{run.run_id}")).json()
     assert [s["key"] for s in got["steps"]] == ["data", "fin", "risk", "write", "num"]
+    # cards print the catalog name of each step's capability, in the record and in both explore views
+    names = ["查经营指标", "财务分析", "风险分析", "写报告", "数值核验"]
+    assert [s["capability_name"] for s in got["steps"]] == names
+    view = (await client.get(f"/api/explore/{run.run_id}")).json()
+    assert [s["capability_name"] for s in view["steps"]] == [s["capability_name"] for s in view["stations"]] == names
+    assert step(view, "data")["owner"] == "数据管理部" and step(view, "data")["kind"] == "data"
+    assert ev[0]["steps"][0] == {"key": "data", "title": "查经营指标", "capability": "report.metrics@1",
+                                 "capability_name": "查经营指标"}
     assert (await client.post(f"/api/selections/{run.run_id}/replay")).json() == {"same": True, "diff": []}
     assert (await client.get("/api/selections/run-nope")).status_code == 404
     # the explore view keeps the per-branch shape too
@@ -147,7 +155,9 @@ async def test_initiator_grants_come_from_rdc_and_the_token_is_not_stored(servic
     assert next(c for c in fin["candidates"] if c["agent_id"] == "fin-insight")["reason"].startswith(
         "没过资格：未开通")
     rec = services.selections.get(run.run_id)
-    assert rec["initiator"] == {"user_id": "u-user-a", "username": "user-a", "roles": ["customer-manager"]}
+    # no name in the token: the login name is what people read
+    assert rec["initiator"] == {"user_id": "u-user-a", "username": "user-a", "display_name": "user-a",
+                                "roles": ["customer-manager"]}
     assert not rec["notes"]
     assert sum(len(t) for t in rdc.checks) == 1 + 3  # one probe to verify, one batch per step's candidates
     assert set(rdc.operations) == {"select"}  # listed as 选人 in the bus audit
@@ -159,6 +169,19 @@ async def test_initiator_grants_come_from_rdc_and_the_token_is_not_stored(servic
     from expertbus_service.initiator import InitiatorError
     with pytest.raises(InitiatorError):
         await services.explore.start("g", steps=STEPS[:1], initiator_token="a.b.c")
+
+
+async def test_the_initiator_is_shown_by_the_name_the_identity_provider_gives(services, rdc):
+    from expertbus_service.initiator import person_name
+    seed(rdc, services)
+    token = rdc.login("u-1", "wangmin", ["customer-manager"], {"material"}, name="王敏")
+    await services.registry.poll_once()
+    run = await services.explore.wait((await services.explore.start("g", steps=[one(0)], initiator_token=token)).run_id,
+                                      timeout=5)
+    assert services.selections.get(run.run_id)["initiator"] == {"user_id": "u-1", "username": "wangmin",
+                                                                "display_name": "王敏", "roles": ["customer-manager"]}
+    assert person_name({"given_name": "敏", "family_name": "王"}) == "敏 王"
+    assert person_name({"name": "  ", "preferred_username": "x"}) == ""
 
 
 async def test_require_initiator(services, rdc):

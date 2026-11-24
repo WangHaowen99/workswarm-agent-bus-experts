@@ -57,6 +57,18 @@ def test_highest_eligible_version_of_a_family_only():
     assert version_key("1.10.0") > version_key("1.9.3")
 
 
+def test_the_reason_of_a_lone_newest_version_names_the_versions_it_superseded():
+    v1 = cand("numeric-checker", family="numeric-checker", version="1.0.0", score=100)
+    v2 = cand("numeric-checker-v2", family="numeric-checker", version="2.0.0", score=100)
+    step = {"kind": "process", "capability": "check.numeric@1", "candidates": [v1, v2]}
+    reasons, unfilled = explain(step, decide("process", None, [v1, v2], False), False)
+    assert unfilled is None and reasons["numeric-checker-v2"].startswith("过三关的同族最高版本（2.0.0）：验收 100 分")
+    assert reasons["numeric-checker"] == "同族有更高版本 numeric-checker-v2（2.0.0），只留最高版本"
+    v1["gates"]["online"] = False  # v1 is out: v2 really is the only one through the gates
+    reasons, _ = explain(step, decide("process", None, [v1, v2], False), False)
+    assert reasons["numeric-checker-v2"].startswith("唯一过三关的候选")
+
+
 def test_data_capability_takes_the_designated_family_without_ranking():
     mine = cand("customer-data", score=60, version="1.0.0")
     mine2 = cand("customer-data-v2", family="customer-data", score=60, version="2.1.0")

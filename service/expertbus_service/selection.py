@@ -295,7 +295,10 @@ def explain(step: dict[str, Any], outcome: dict[str, Any], require_initiator: bo
         elif d["decision"] == "chosen" and kind == "data":
             reasons[aid] = f"数据类能力，由{owner}指定：{c.get('family')} {c.get('version') or ''}".rstrip() + note
         elif d["decision"] == "chosen":
-            if len(order) == 1:
+            if len(order) == 1 and any(x["superseded_by"] == aid for x in dec.values()):
+                # older versions of its family passed the gates too: it is the only one ranked, not the only one eligible
+                reasons[aid] = f"过三关的同族最高版本（{c.get('version') or '无版本号'}）：{evidence_text(c)}{note}"
+            elif len(order) == 1:
                 reasons[aid] = f"唯一过三关的候选：{evidence_text(c)}{note}"
             else:
                 reasons[aid] = f"排第 1/{len(order)}：{evidence_text(c)}；胜过{order[1].get('display_name')}（{edge(c, order[1])}）{note}"
@@ -443,7 +446,8 @@ class Selection:
                       "decision": c["decision"] if st.final else "pending",
                       "reason": c["reason"] if st.final else ""} for c in st.record["candidates"]]
             out.append({"station": s.title, "branch_id": st.branch_id, "state": st.state, "step": s.key,
-                        "capability": s.capability, "candidates": cands})
+                        "capability": s.capability, "capability_name": st.record.get("capability_name") or s.capability,
+                        "candidates": cands})
         return out
 
 
@@ -483,7 +487,8 @@ class SelectionService:
         states: dict[str, StepState] = {}
         for i, s in enumerate(steps):
             cap = self.catalog.get(s.capability)
-            rec = {**s.public(), "kind": cap.kind if cap else "process",
+            rec = {**s.public(), "capability_name": self.catalog.name_of(s.capability),
+                   "kind": cap.kind if cap else "process",
                    "family": cap.family if cap and cap.kind == "data" else None,
                    "owner": cap.owner if cap and cap.kind == "data" else None, "check": bool(cap and cap.check),
                    "state": "pending", "candidates": [], "chosen": None, "unfilled": None,

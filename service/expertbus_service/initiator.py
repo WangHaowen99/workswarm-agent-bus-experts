@@ -35,9 +35,11 @@ class Initiator:
     user_id: str
     username: str
     roles: tuple[str, ...] = ()
+    display_name: str = ""  # the person's name for people to read; the login name when the token carries none
 
     def view(self) -> dict[str, Any]:
-        return {"user_id": self.user_id, "username": self.username, "roles": list(self.roles)}
+        return {"user_id": self.user_id, "username": self.username, "display_name": self.display_name or self.username,
+                "roles": list(self.roles)}
 
 
 class InitiatorError(Exception):
@@ -60,6 +62,15 @@ def token_claims(token: str) -> dict[str, Any]:
     except (ValueError, UnicodeDecodeError):
         return {}
     return claims if isinstance(claims, dict) else {}
+
+
+def person_name(claims: dict[str, Any]) -> str:
+    """The OIDC ``name`` claim (the identity provider's full name of the user), else given and family name."""
+    name = claims.get("name")
+    if isinstance(name, str) and name.strip():
+        return name.strip()
+    parts = [claims.get(k) for k in ("given_name", "family_name")]
+    return " ".join(p.strip() for p in parts if isinstance(p, str) and p.strip())
 
 
 class InitiatorVerifier:
@@ -99,8 +110,10 @@ class InitiatorVerifier:
     async def verify(self, token: str) -> Initiator:
         body = await self._check(token, [PROBE_TARGET])
         claims = token_claims(token)  # RDC has just verified exactly this token: its claims are authentic
-        return Initiator(user_id=str(body["userId"]), username=str(claims.get("preferred_username") or ""),
-                         roles=tuple(str(x) for x in body.get("roles") or []))
+        username = str(claims.get("preferred_username") or "")
+        return Initiator(user_id=str(body["userId"]), username=username,
+                         roles=tuple(str(x) for x in body.get("roles") or []),
+                         display_name=person_name(claims) or username)
 
     async def granted(self, token: str, agent_ids: list[str]) -> dict[str, bool]:
         """Per expert: may this person call it (RDC admission). Anything but an explicit allow is False."""
