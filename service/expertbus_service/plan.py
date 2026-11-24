@@ -150,6 +150,9 @@ WAIT_CONFIRM = ("编排图和「确认开工」按钮已显示在卡片里。现
 WAIT_UNFILLED = ("编排图里有步骤没有可用的专家（见 unfilled），不能开工。只回复 say 这一句，然后结束本轮；"
                  "用户启动专家或开通权限后，再重新组队。")
 NO_ROSTER = "没有在线专家可用：先在专家管理页启动专家，再重新 explore_team。"
+# step runs: a step goes vacant for more than being offline (not granted to this person, not released)
+NO_ROSTER_STEPS = ("没有一步选到可用的专家，各步的原因见 unfilled（离线要先启动专家，未开通要找管理员开通，未发布要先通过验收）。"
+                   "只用一两句把原因告诉用户，然后结束本轮；不要换别的工具或自己动手绕过。")
 
 
 def say_unfilled(titles: list[str]) -> str:

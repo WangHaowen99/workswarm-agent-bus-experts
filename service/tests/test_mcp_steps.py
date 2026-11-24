@@ -18,7 +18,7 @@ from starlette.applications import Starlette
 import expertbus_service
 from expertbus_service.events import EventBus
 from expertbus_service.mcp_app import build_mcp, mcp_routes
-from expertbus_service.plan import NEXT_STEPS, WAIT_CONFIRM, WAIT_UNFILLED
+from expertbus_service.plan import NEXT_STEPS, NO_ROSTER_STEPS, WAIT_CONFIRM, WAIT_UNFILLED
 from expertbus_service.runs import Plans
 from expertbus_service.teams import TeamStore
 from test_runs import CATALOG, CREDIT_GOAL, FakeRegistry, credit
@@ -205,6 +205,8 @@ async def test_a_vacant_step_keeps_the_graph_from_starting(svc: SimpleNamespace)
         run_id = (await c.call_tool("explore_team", {"goal": CREDIT_GOAL, "steps": STEPS})).structured_content["run_id"]
         data = body(await c.call_tool("wait_team", {"run_id": run_id}))
         assert "plan_id" not in data and data["roster"] == [] and len(data["unfilled"]) == 5
+        # vacant for other reasons than being offline (not granted to this person): not "start the experts"
+        assert data["next"] == NO_ROSTER_STEPS and "say" not in data
 
 
 @pytest.mark.parametrize("steps, error", [
@@ -238,6 +240,16 @@ async def test_a_saved_step_team_reports_what_changed(svc: SimpleNamespace):
     assert data["changes"] == [{"station": "数值核验", "step": "verify", "agent_id": "numeric-checker-v2",
                                 "status": "replaced", "replacement": "numeric-checker"}]
     assert data["say"] == "全员就绪，编排图已出，确认后开工。" and data["plan_id"]
+
+
+async def test_a_saved_step_team_with_no_step_filled_says_why(svc: SimpleNamespace):
+    svc.teams.create("授信团", "授信调查", [], steps=credit())
+    svc.checks.selected = [{**s, "chosen": None, "unfilled": "未开通：发起人的角色不能调用它"} for s in credit()]
+    async with Client(build_mcp(svc)) as c:
+        check_id = (await c.call_tool("check_team", {"team": "授信团"})).structured_content["check_id"]
+        data = body(await c.call_tool("wait_check", {"check_id": check_id}))
+    assert data["roster"] == [] and "plan_id" not in data and data["next"] == NO_ROSTER_STEPS
+    assert data["unfilled"][0] == "查客户资料：未开通：发起人的角色不能调用它" and len(data["unfilled"]) == 5
 
 
 def http_client(app: Starlette, token: str | None) -> Client:

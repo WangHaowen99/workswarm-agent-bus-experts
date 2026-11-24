@@ -23,8 +23,8 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field
 
-from .plan import (NEXT, NEXT_STEPS, NO_ROSTER, SAY_CHECKED, SAY_EXPLORED, WAIT_CONFIRM, WAIT_UNFILLED, check_steps,
-                   load_capabilities, say_unfilled)
+from .plan import (NEXT, NEXT_STEPS, NO_ROSTER, NO_ROSTER_STEPS, SAY_CHECKED, SAY_EXPLORED, WAIT_CONFIRM, WAIT_UNFILLED,
+                   check_steps, load_capabilities, say_unfilled)
 from .runs import PlanError
 
 if TYPE_CHECKING:
@@ -232,7 +232,7 @@ def build_mcp(s: "Services") -> MCPServer:
         if not roster:
             if steps:
                 data["unfilled"] = unfilled_lines(steps)
-            data["next"] = NO_ROSTER
+            data["next"] = NO_ROSTER_STEPS if steps else NO_ROSTER
         else:
             data.update(graph_reply(run_id, steps, SAY_EXPLORED))
         return _result(data, structured={"run_id": run_id, "state": run.state, "roster": roster,
@@ -279,6 +279,8 @@ def build_mcp(s: "Services") -> MCPServer:
                         "replacement": (m.replacement or {}).get("agent_id")}
                        for m in check.members if m.status != "ready"]
         data: dict[str, Any] = {"check_id": check_id, "state": check.state, "roster": roster, "changes": changes}
+        if not roster and steps:
+            data["unfilled"], data["next"] = unfilled_lines(steps), NO_ROSTER_STEPS
         if roster:
             data.update(graph_reply(check_id, steps, SAY_CHECKED))
             if s.checks.pending_decision(check):
