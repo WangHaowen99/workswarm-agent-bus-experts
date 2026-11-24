@@ -259,8 +259,11 @@ class UserTokenCache:
         os.replace(tmp, self._path)
 
 
-def request_body(brief: str, metadata: dict[str, Any]) -> dict[str, Any]:
+def request_body(brief: str, metadata: dict[str, Any], context_id: str = "") -> dict[str, Any]:
+    """A2A 1.0 ``SendStreamingMessage``; ``context_id`` becomes ``message.contextId`` (omitted when empty)."""
     message: dict[str, Any] = {"messageId": str(uuid.uuid4()), "role": "ROLE_USER", "parts": [{"text": brief}]}
+    if context_id:
+        message["contextId"] = context_id
     if metadata:
         message["metadata"] = metadata
     return {"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "SendStreamingMessage", "params": {"message": message}}

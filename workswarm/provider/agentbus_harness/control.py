@@ -22,6 +22,17 @@ class ControlError(Exception):
     """The service could not be asked or refused the request."""
 
 
+def context_id(decision: dict[str, Any]) -> str:
+    """The A2A ``contextId`` of a call the service ruled on: ``eb-<plan_id>-<node_id>-<attempt>`` (contracts §9.7).
+
+    The Gateway records it as the call's ``conversation_id`` in RDC's authorization audit, which ties
+    every audit record of the call to its graph node. Empty when the ruling lacks any of the three."""
+    plan, node, attempt = decision.get("plan_id"), decision.get("node_id"), decision.get("attempt")
+    if not plan or not node or attempt in (None, ""):
+        return ""
+    return f"eb-{plan}-{node}-{attempt}"
+
+
 class Control:
     def __init__(self, http: httpx.AsyncClient, service_url: str) -> None:
         self._http = http

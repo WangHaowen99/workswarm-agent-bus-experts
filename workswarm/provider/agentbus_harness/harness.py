@@ -63,7 +63,7 @@ from .a2a import (
     sse_frames,
 )
 from .config import AgentBusConfig
-from .control import Control, ControlError
+from .control import Control, ControlError, context_id
 from .mapping import COMPLETED, PROVIDER, QUERY_LINE, TERMINAL_STATES, WAIT_LINES, Attempt, json_safe, notice
 from .team import Completion, TeamLink, TeamTask, descriptor_json, open_team
 
@@ -91,6 +91,7 @@ class _Job:
     session: str
     call_id: str | None = None  # set when the expert-bus service ruled on this call (team tasks)
     agent_id: str = ""  # the expert to call; a confirmed swap may differ from the member's own
+    context_id: str = ""  # A2A contextId eb-<plan>-<node>-<attempt> of a ruled call; empty otherwise
 
 
 def _error(message: str, *, code: str, category: str, retryable: bool | None = None) -> TurnError:
@@ -324,6 +325,7 @@ class AgentBusHarness(SerializedTurnHarness):
                     session=team.session_id,
                     call_id=str(decision["call_id"]),
                     agent_id=str(decision.get("agent_id") or self._agent_id),
+                    context_id=context_id(decision),
                 )
                 started = time.monotonic()
                 query = decision if kind == "query" else None
@@ -505,7 +507,7 @@ class AgentBusHarness(SerializedTurnHarness):
             await self._await_failover(old, agent_id=job.agent_id)
             job = _Job(scope=job.scope, brief=str(decision.get("brief") or job.brief), metadata=job.metadata,
                        title=job.title, session=job.session, call_id=str(decision["call_id"]),
-                       agent_id=str(decision.get("agent_id") or job.agent_id))
+                       agent_id=str(decision.get("agent_id") or job.agent_id), context_id=context_id(decision))
             attempt = Attempt(turn_id=job.scope, number=attempt.number + 1, replaces=old)
 
     async def _failover_notice(self, turn: PendingTurn, old: str | None, error: GatewayError) -> None:
@@ -559,7 +561,7 @@ class AgentBusHarness(SerializedTurnHarness):
                 self._caller,
                 self._tokens,
                 job.agent_id or self._agent_id,
-                request_body(job.brief, job.metadata),
+                request_body(job.brief, job.metadata, job.context_id),
                 timeout=timeout,
             )
         except GatewayError as exc:

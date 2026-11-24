@@ -206,8 +206,8 @@ class FakeBus:
 
     def ruling(self, **extra: Any) -> dict[str, Any]:
         self._calls += 1
-        return {"decision": "run", "call_id": f"c-{self._calls}", "attempt": self._calls,
-                "brief": f"# 应收账款分析\n\n（服务给的说明 {self._calls}）", **extra}
+        return {"plan_id": "g1a2b3c", "node_id": "data-material", "decision": "run", "call_id": f"c-{self._calls}",
+                "attempt": self._calls, "brief": f"# 应收账款分析\n\n（服务给的说明 {self._calls}）", **extra}
 
     async def _control(self, path: str, body: dict[str, Any], writer: asyncio.StreamWriter) -> None:
         if self.control_down:

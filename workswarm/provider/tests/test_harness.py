@@ -204,6 +204,8 @@ async def test_handoff_maps_stream_and_completes_task(tmp_path: Path, monkeypatc
     assert path == "/api/calls/c-1/commit" and commit["text"] == "收到：你好。" and commit["result"] == {"metrics": [1]}
     assert commit["instance"] == "i-a" and commit["machine"] == "m1"
     assert message["metadata"] == {"session": "host-1", "team": "team-x", "member": "material", "task_id": "task-1"}
+    # A2A 1.0 contextId names the graph node and attempt; RDC's audit keeps it as conversation_id (§9.7)
+    assert message["contextId"] == "eb-g1a2b3c-data-material-1"
 
     [(task_id, summary, note)] = team.completed
     assert task_id == "task-1" and summary == "收到：你好。"
@@ -281,6 +283,7 @@ async def test_token_is_cached_and_agent_id_env_wins(tmp_path: Path, monkeypatch
     assert bus.token_calls == 1
     assert [c["path"] for c in bus.calls] == ["/a2a/agents/finance-analyst"] * 2
     assert bus.calls[0]["body"]["params"]["message"]["parts"][0]["text"] == "第一件事"  # direct mode outside a team
+    assert "contextId" not in bus.calls[0]["body"]["params"]["message"]  # no graph, no node to name
 
 
 async def test_stream_break_waits_for_registry_then_switches_instance(
@@ -308,6 +311,9 @@ async def test_stream_break_waits_for_registry_then_switches_instance(
     assert [b["reason"] for _, b in bus.reports("lost")] == ["instance_gone"] and bus.get_task_calls
     assert [p for p, _ in bus.reports("commit")] == ["/api/calls/c-2/commit"]
     assert end.result.provider_data["attempts"] == 2 and harness.instance == "i-b"
+    # each attempt the service hands out is its own conversation in the audit
+    assert [c["body"]["params"]["message"]["contextId"] for c in bus.calls] == [
+        "eb-g1a2b3c-data-material-1", "eb-g1a2b3c-data-material-2"]
     waits = [p for p in payloads(events, ProviderEvent) if p.event_type == "failover.wait"]
     assert waits[0].payload == {"instance": "i-a", "code": "STREAM_LOST"}
     assert team.completed and team.completed[0][1] == "完整答案"
@@ -609,3 +615,13 @@ async def test_an_ended_login_fails_the_turn_instead_of_using_the_service_accoun
     assert end.kind is TurnEventKind.FAILED
     assert end.result.error.code == "LOGIN_EXPIRED" and end.result.error.category == "auth_required"
     assert bus.calls == [] and [f["grant_type"] for f in bus.token_forms] == ["refresh_token"]
+
+
+def test_context_id_needs_plan_node_and_attempt() -> None:
+    from agentbus_harness.control import context_id
+
+    assert context_id({"plan_id": "g1a2b3c", "node_id": "check-numeric-checker", "attempt": 3}) == (
+        "eb-g1a2b3c-check-numeric-checker-3")
+    assert context_id({"decision": "run", "call_id": "c-1", "attempt": 1}) == ""
+    assert context_id({"plan_id": "g1a2b3c", "node_id": "x"}) == ""
+    assert a2a.request_body("b", {})["params"]["message"].keys() == {"messageId", "role", "parts"}
