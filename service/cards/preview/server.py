@@ -49,12 +49,15 @@ def iso(t: float) -> str:
 # ---- event streams ---------------------------------------------------------------------------
 
 def blank(c: dict) -> dict:
-    return {**c, "gates": None, "evidence": None, "rank": None, "decision": "pending", "reason": ""}
+    """A candidate as the service first lists it (selection._candidate): gates and evidence at once,
+    no rank, and decision "ineligible" until the step is ranked."""
+    return {**c, "rank": None, "decision": "ineligible", "reason": ""}
 
 
 def step_events(steps: list[dict], gap: float, t0: float = 0.7, kind: str = "explore") -> tuple[list, float]:
-    """Per step: station.start → candidate × n → evidence × n (+ ineligible decisions) → rank → decisions → station.done.
-    Branch i starts `gap` seconds after branch i-1, so branches overlap as the recruiter's do."""
+    """Per step: station.start → candidate × n → evidence × n → (ranked) → rank → decisions → station.done.
+    "_ranked" is not an event: it is when the service's step record turns `ranked` (rank, decision, reason,
+    chosen and unfilled filled in). Branch i starts `gap` seconds after branch i-1, as the recruiter's overlap."""
     ev: list[tuple[float, str, dict]] = []
     end = t0
     for i, s in enumerate(steps):
@@ -68,18 +71,14 @@ def step_events(steps: list[dict], gap: float, t0: float = 0.7, kind: str = "exp
         t += 0.3
         for c in s["candidates"]:
             ev.append((t, "evidence", {**at, "agent_id": c["agent_id"], "gates": c["gates"], "evidence": c["evidence"]}))
-            if c["decision"] == "ineligible" or s["kind"] == "data":
-                ev.append((t + 0.1, "decision", {**at, "agent_id": c["agent_id"], "decision": c["decision"], "reason": c["reason"]}))
             t += 0.45 if s["kind"] != "data" else 0.3
+        ev.append((t, "_ranked", at))
         ranked = sorted((c for c in s["candidates"] if c.get("rank") is not None), key=lambda c: c["rank"])
-        if s["kind"] != "data" and ranked:
-            t += 0.3
-            ev.append((t, "rank", {**at, "order": [c["agent_id"] for c in ranked],
-                                   "chosen": (s.get("chosen") or {}).get("agent_id"), "reason": s.get("model_reason") or ""}))
-            t += 0.3
-            for c in s["candidates"]:
-                if c["decision"] != "ineligible":
-                    ev.append((t, "decision", {**at, "agent_id": c["agent_id"], "decision": c["decision"], "reason": c["reason"]}))
+        t += 0.6
+        ev.append((t, "rank", {**at, "order": [c["agent_id"] for c in ranked],
+                               "chosen": (s.get("chosen") or {}).get("agent_id"), "reason": s.get("model_reason") or ""}))
+        for c in s["candidates"]:
+            ev.append((t + 0.05, "decision", {**at, "agent_id": c["agent_id"], "decision": c["decision"], "reason": c["reason"]}))
         t += 0.3
         chosen = [s["chosen"]["agent_id"]] if s.get("chosen") else []
         ev.append((t, "station.done", {**at, "state": "done" if chosen else "empty", "chosen": chosen}))
@@ -188,7 +187,9 @@ def explore_view(se: "Session", t: float) -> dict:
     for _, kind, d in past:
         if kind == "run.start":
             for sk in d["steps"]:
-                steps[sk["key"]] = {**sk, "state": "pending", "branch_id": "", "candidates": [], "chosen": None, "unfilled": None,
+                full = by_key[sk["key"]]
+                steps[sk["key"]] = {**{k: v for k, v in full.items() if k not in ("candidates", "chosen", "unfilled", "model_reason")},
+                                    "state": "pending", "branch_id": "", "candidates": [], "chosen": None, "unfilled": None,
                                     "model_reason": None, "model_overruled": False}
             view["steps"] = list(steps.values())
             continue
@@ -207,14 +208,15 @@ def explore_view(se: "Session", t: float) -> dict:
                 c["gates"], c["evidence"] = d["gates"], d["evidence"]
             else:
                 c["decision"], c["reason"] = d["decision"], d["reason"]
+        elif kind == "_ranked":
+            full = {c["agent_id"]: c for c in by_key[s["key"]]["candidates"]}
+            for c in s["candidates"]:
+                c.update({k: full[c["agent_id"]][k] for k in ("rank", "decision", "reason")})
+            s["state"], s["chosen"], s["unfilled"] = "ranked", by_key[s["key"]].get("chosen"), by_key[s["key"]].get("unfilled")
         elif kind == "rank":
-            for k, aid in enumerate(d["order"]):
-                next(c for c in s["candidates"] if c["agent_id"] == aid)["rank"] = k + 1
             s["model_reason"], s["model_overruled"] = d["reason"] or None, by_key[s["key"]].get("model_overruled", False)
         elif kind == "station.done":
             s["state"] = d["state"]
-            s["chosen"] = by_key[s["key"]].get("chosen")
-            s["unfilled"] = by_key[s["key"]].get("unfilled")
     return view
 
 
@@ -273,7 +275,7 @@ def check_view(se: "Session", t: float) -> dict:
                 m["replacement"] = d["replacement"]
                 continue
             c = next(c for c in steps[i]["candidates"] if c["agent_id"] == d["agent_id"])
-            vs["candidates"].append({**c, "rank": None, "decision": "pending" if d["status"] == "ready" else "ineligible"})
+            vs["candidates"].append({**c, "rank": None, "decision": "ineligible"})
             if d["status"] == "ready":
                 vs["candidates"][-1].update(rank=c["rank"], decision=c["decision"])
         elif kind == "candidate":
@@ -497,6 +499,9 @@ class Handler(BaseHTTPRequestHandler):
                         k = sent.setdefault(sid, sum(1 for e in se.events if e[0] <= now - se.t0))
                         while k < len(se.events) and se.events[k][0] <= now - se.t0:
                             _, kind, d = se.events[k]
+                            if kind.startswith("_"):
+                                k += 1
+                                continue
                             key = "check_id" if se.kind == "check" else "run_id"
                             ev = "check.event" if se.kind == "check" else "explore.event"
                             out.append((ev, {key: sid, "seq": k + 1, "type": kind, "at": iso(now), **d}))

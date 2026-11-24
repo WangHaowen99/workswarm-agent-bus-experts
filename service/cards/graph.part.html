@@ -97,7 +97,8 @@
     .ebg .btn { padding: 0 12px; }
   }
   /* steps mode (contracts §9.6): rows are steps, labelled by their titles; versions under the avatars; the selection record */
-  .ebg.steps .gr .lb { width: var(--lbw, 34px); padding-right: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ebg.steps .gr .lb { width: var(--lbw, 34px); padding-right: 6px; line-height: 15px; text-wrap: balance; word-break: break-all;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .ebg .node .ver { position: absolute; left: 17px; top: calc(100% - 5px); transform: translateX(-50%); font-size: 9px; line-height: 10px; padding: 0 2px;
     border-radius: 3px; background: #fcfcfd; color: #9a9aa2; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
   .ebg .cf .lnk { height: 30px; padding: 0 2px; font-size: 12.5px; color: #666; background: none; border: 0; font-family: inherit; cursor: pointer; white-space: nowrap; flex-shrink: 0; }
@@ -106,7 +107,7 @@
   .ebg .rec .hd { display: flex; gap: 10px; color: #8a8a8a; }
   .ebg .rec .st { margin-top: 7px; }
   .ebg .rec .sh { display: flex; align-items: center; gap: 6px; font-weight: 600; height: 20px; }
-  .ebg .rec .sh code { font: 10.5px ui-monospace, Menlo, monospace; color: #9a9aa2; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .ebg .rec .sh .cap { font-size: 11px; color: #9a9aa2; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .ebg .rec .rc { display: flex; align-items: center; gap: 6px; height: 24px; white-space: nowrap; }
   .ebg .rec .rc .rk { width: 12px; text-align: center; color: #9a9aa2; font-variant-numeric: tabular-nums; flex-shrink: 0; }
   .ebg .rec .rc img { width: 18px; height: 18px; border-radius: 50%; flex-shrink: 0; }
@@ -152,9 +153,24 @@ window.EBGraph = (() => {
   const nameHtml = (name) => { const m = /^(.{2,}?)(专家|员)$/.exec(name || ''); return m ? `${esc(m[1])}<span class="sfx">${m[2]}</span>` : esc(name); };
   // steps mode (§9.6): rows are the leader's steps (free keys); edges follow each node's inputs
   const stepMode = () => (G.view?.rows || []).some((r) => !OLD_ROWS.includes(r.key) || r.nodes.some((n) => n.capability));
-  const ver = (x) => (x ? (/^v/i.test(String(x)) ? String(x) : `v${x}`) : '');
+  // versions read v<major>.<minor> everywhere (1.0.0 → v1.0); the full version is the tooltip
+  const ver = (x) => { const m = /^v?(\d+)(?:\.(\d+))?/i.exec(String(x ?? '')); return m ? `v${m[1]}.${m[2] ?? 0}` : String(x ?? ''); };
   const GATES = [['granted', '已开通', '未开通'], ['released', '已上线', '未上线'], ['online', '在线', '不在线']];
   const gateMiss = (g) => (g ? GATES.find(([k]) => g[k] === false) || null : null);
+  const failWord = (c, st) => gateMiss(c.gates)?.[2] || (c.gates?.granted === 'unknown' ? '未开通' : st?.kind === 'data' ? '非指定' : '未通过');
+  // what stopped a vacant step: the failed gates of its candidates (selection record), else the gate named in its reason
+  function gapWord(n) {
+    const st = (G.rec?.steps || []).find((s) => s.key === (n.step || n.id));
+    if (st) {
+      if (!(st.candidates || []).length) return '没有候选';
+      const words = [...new Set(st.candidates.filter((c) => c.decision === 'ineligible').map((c) => failWord(c, st)))];
+      if (words.length) return words.join('、');
+    }
+    const t = n.unfilled || '';
+    if (/没有专家的名片声明/.test(t)) return '没有候选';
+    const m = /未开通|未发布|未上线|离线|不在线/.exec(t);
+    return m ? { 未发布: '未上线', 离线: '不在线' }[m[0]] || m[0] : t || '没有可用的专家';
+  }
 
   async function api(method, path, body) {
     const r = await fetch(`${BASE}/api${path}`, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
@@ -231,7 +247,7 @@ window.EBGraph = (() => {
     // a step nobody can take (§9.4): a vacant seat with the reason; the graph cannot be confirmed
     if (n.state === 'unfilled') {
       const why = n.unfilled || '没有可用的专家';
-      return `<div class="node vac${G.sel === n.id ? ' sel' : ''}" data-id="${esc(n.id)}" data-member="" title="${esc(why)}">${face(n)}<span class="nm">${esc(why)}</span></div>`;
+      return `<div class="node vac${G.sel === n.id ? ' sel' : ''}" data-id="${esc(n.id)}" data-member="" title="${esc(why)}">${face(n)}<span class="nm">${esc(gapWord(n))}</span></div>`;
     }
     const cls = ['node'];
     let tail = '';
@@ -249,7 +265,7 @@ window.EBGraph = (() => {
     if (G.sel === n.id) cls.push('sel');
     else if (G.sel && byId(G.sel)?.inputs.includes(n.id)) cls.push('in');
     const v = n.version && n.agent_id !== 'user' && !n.cond ? `<span class="ver">${esc(ver(n.version))}</span>` : '';
-    return `<div class="${cls.join(' ')}" data-id="${esc(n.id)}" data-member="${esc(n.member || '')}">${face(n)}<span class="nm">${nameHtml(n.display_name)}</span>${tail}${v}</div>`;
+    return `<div class="${cls.join(' ')}" data-id="${esc(n.id)}" data-member="${esc(n.member || '')}"${n.version ? ` title="${esc(n.version)}"` : ''}>${face(n)}<span class="nm">${nameHtml(n.display_name)}</span>${tail}${v}</div>`;
   }
 
   function rowsHtml() {
@@ -280,7 +296,17 @@ window.EBGraph = (() => {
     for (const g of groups.values()) {
       if (g.length < 2) continue;
       const spread = g.length === 2 ? 0.22 : 0.3;
-      g.forEach((i, k) => { els[i].querySelector('.ns').style.transform = `translateX(${((-spread + (2 * spread * k) / (g.length - 1)) * 100).toFixed(1)}%)`; });
+      g.forEach((i, k) => {
+        // never past the row's own column: clamp to the room the centred nodes leave on either side
+        const ns = els[i].querySelector('.ns'), nodesEl = ns.querySelectorAll('.node');
+        if (!nodesEl.length) return;
+        const first = nodesEl[0], last = nodesEl[nodesEl.length - 1];
+        const left = first.offsetLeft - ns.offsetLeft, right = last.offsetLeft + last.offsetWidth - ns.offsetLeft;
+        const want = (-spread + (2 * spread * k) / (g.length - 1)) * ns.clientWidth;
+        const room = ns.clientWidth - (parseFloat(getComputedStyle(ns).paddingRight) || 0);
+        const dx = Math.max(6 - left, Math.min(room - 6 - right, want));
+        ns.style.transform = `translateX(${dx.toFixed(1)}px)`;
+      });
     }
   }
 
@@ -325,6 +351,7 @@ window.EBGraph = (() => {
     if (lanes.size) {
       const span = [...lanes].flatMap((k) => k.split('>').map((id) => rowOf.get(id)));
       for (let r = Math.min(...span); r <= Math.max(...span); r++) els[r].classList.add('lane');
+      stagger();
       measure();
     }
     const style = (a, b) => {
@@ -512,10 +539,15 @@ window.EBGraph = (() => {
     if (G.sel && !byId(G.sel)) G.sel = null;
     const steps = stepMode();
     G.root.classList.toggle('steps', steps);
-    if (steps) G.root.style.setProperty('--lbw', `${Math.min(84, Math.max(34, 8 + 12 * Math.max(...v.rows.map((r) => [...(r.label || '')].length))))}px`);
+    // one line up to six characters; longer titles wrap into two
+    if (steps) G.root.style.setProperty('--lbw', `${Math.min(80, Math.max(34, 8 + 12 * Math.max(...v.rows.map((r) => [...(r.label || '')].length))))}px`);
     G.el.rows.innerHTML = rowsHtml();
     renderFooter();
     requestAnimationFrame(() => { fitRows(); stagger(); drawEdges(); if (joining()) anchors(); });
+    if (v.selection_id && !G.rec && !G.recAsked && nodes().some((n) => n.state === 'unfilled')) {
+      G.recAsked = true;
+      api('GET', `/selections/${encodeURIComponent(v.selection_id)}`).then((r) => { G.rec = r; show(G.view); }).catch(() => undefined);
+    }
   }
 
   // ---- the selection record (§9.5): every step's candidates, gates, evidence, order, who was chosen, the locked version ----
@@ -523,22 +555,22 @@ window.EBGraph = (() => {
   function evText(e) {
     const a = e?.acceptance, r = e?.runs || {};
     return [a ? `验收 ${Math.round(a.score)}` : '', r.check_pass != null ? `核验通过 ${pct(r.check_pass)}` : '',
-      r.calls ? `成功 ${r.ok}/${r.calls}` : '', r.calls && r.avg_s != null ? `平均 ${Math.round(r.avg_s)} 秒` : ''].filter(Boolean).join(' · ');
+      r.calls ? `成功 ${r.ok}/${r.calls}` : '', r.calls && r.avg_s != null ? `平均 ${r.avg_s < 10 ? Number(r.avg_s).toFixed(1) : Math.round(r.avg_s)} 秒` : ''].filter(Boolean).join(' · ');
   }
   const gatesHtml = (g) => (g ? `<span class="gts" title="${esc(GATES.map(([k, yes, no]) => (g[k] === false ? no : g[k] === 'unknown' ? `${yes}（未核验）` : yes)).join(' · '))}">${
     GATES.map(([k]) => `<i class="${g[k] === false ? 'x' : g[k] === 'unknown' ? 'u' : ''}"></i>`).join('')}</span>` : '');
   function recordHtml(rec) {
-    const who = rec.initiator ? esc(rec.initiator.username || rec.initiator.user_id) : '未知';
+    const who = rec.initiator ? esc(rec.initiator.display_name || rec.initiator.username || rec.initiator.user_id) : '未知';
     return `<div class="hd"><span>发起人 ${who}</span><span>${hhmm(rec.at)}</span></div>` + (rec.steps || []).map((st) => {
       const cap = st.capability_name || st.capability || '';
       const tags = (st.kind === 'data' ? '<span class="tag held">指定</span>' : '') + (st.model_overruled ? '<span class="tag wait">规则改判</span>' : '');
       const cands = [...(st.candidates || [])].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
-      return `<div class="st"><div class="sh">${esc(st.title)}${cap && cap !== st.title ? `<code>${esc(cap)}</code>` : ''}${tags}</div>${cands.map((c) => {
-        const out = c.decision === 'ineligible' || c.decision === 'superseded', miss = gateMiss(c.gates);
+      return `<div class="st"><div class="sh">${esc(st.title)}${cap && cap !== st.title ? `<span class="cap" title="${esc(st.capability || '')}">${esc(cap)}</span>` : ''}${tags}</div>${cands.map((c) => {
+        const out = c.decision === 'ineligible' || c.decision === 'superseded';
         const dc = c.decision === 'chosen' ? '<span class="tag reuse">选中</span>' : c.decision === 'superseded' ? '<span class="dc">旧版本</span>'
-          : c.decision === 'ineligible' ? `<span class="dc">${esc(miss ? miss[2] : c.reason || '未通过')}</span>` : '';
+          : c.decision === 'ineligible' ? `<span class="dc">${esc(failWord(c, st))}</span>` : '';
         return `<div class="rc${out ? ' out' : ''}" title="${esc(c.reason || '')}"><span class="rk">${c.rank ?? ''}</span><img src="${av(c.avatar)}" alt="">`
-          + `<span class="nm">${esc(c.display_name || c.agent_id)}</span><span class="v">${esc(ver(c.version))}</span>${gatesHtml(c.gates)}`
+          + `<span class="nm">${esc(c.display_name || c.agent_id)}</span><span class="v" title="${esc(c.version || '')}">${esc(ver(c.version))}</span>${gatesHtml(c.gates)}`
           + `<span class="ev">${out ? '' : esc(evText(c.evidence))}</span>${dc}</div>`;
       }).join('')}${st.unfilled ? `<div class="un">${esc(st.unfilled)}</div>` : ''}${st.model_reason ? `<div class="why">${esc(st.model_reason)}</div>` : ''}</div>`;
     }).join('');

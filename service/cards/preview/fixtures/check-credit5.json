@@ -87,6 +87,7 @@
   "initiator": {
    "user_id": "u-7f3a91",
    "username": "liqiang",
+   "display_name": "李强",
    "roles": [
     "risk-manager"
    ]
@@ -97,7 +98,11 @@
     "key": "profile",
     "title": "查客户资料",
     "capability": "customer.profile@1",
+    "capability_name": "查客户资料",
     "kind": "data",
+    "family": "customer-data",
+    "owner": "数据管理部",
+    "check": false,
     "depends_on": [],
     "duty": "华东精工的工商信息、股东结构与授信台账",
     "candidates": [
@@ -145,7 +150,11 @@
     "key": "finance",
     "title": "财务分析",
     "capability": "analysis.finance@1",
+    "capability_name": "财务分析",
     "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": false,
     "depends_on": [
      "profile"
     ],
@@ -223,7 +232,11 @@
     "key": "risk",
     "title": "风险分析",
     "capability": "analysis.risk@1",
+    "capability_name": "风险分析",
     "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": false,
     "depends_on": [
      "profile"
     ],
@@ -273,7 +286,11 @@
     "key": "write",
     "title": "写报告",
     "capability": "report.write@1",
+    "capability_name": "写报告",
     "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": false,
     "depends_on": [
      "finance",
      "risk"
@@ -324,7 +341,11 @@
     "key": "verify",
     "title": "核验",
     "capability": "check.numeric@1",
+    "capability_name": "数值核验",
     "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": true,
     "depends_on": [
      "write"
     ],

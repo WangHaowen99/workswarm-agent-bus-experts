@@ -1,6 +1,6 @@
 {
  "kind": "explore",
- "id": "run-gap6",
+ "id": "run-gaps",
  "goal": "对华东精工做授信调查，出一份带核验的调查报告",
  "explorer": "loop-forest",
  "gap": 1.1,
@@ -14,6 +14,7 @@
   "initiator": {
    "user_id": "u-7f3a91",
    "username": "liqiang",
+   "display_name": "李强",
    "roles": [
     "risk-manager"
    ]
@@ -24,7 +25,11 @@
     "key": "profile",
     "title": "查客户资料",
     "capability": "customer.profile@1",
+    "capability_name": "查客户资料",
     "kind": "data",
+    "family": "customer-data",
+    "owner": "数据管理部",
+    "check": false,
     "depends_on": [],
     "duty": "华东精工的工商信息、股东结构与授信台账",
     "candidates": [
@@ -69,12 +74,115 @@
     "model_overruled": false
    },
    {
+    "key": "history",
+    "title": "查历史审批记录",
+    "capability": "credit.history@1",
+    "capability_name": "查历史审批记录",
+    "kind": "data",
+    "family": "credit-records",
+    "owner": "信贷管理部",
+    "check": false,
+    "depends_on": [],
+    "duty": "历史授信申请、审批与履约",
+    "candidates": [
+     {
+      "agent_id": "credit-records",
+      "family": "credit-records",
+      "version": "1.0",
+      "display_name": "信贷记录专家",
+      "avatar": "Team-3",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 60,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "credit.history@1 验收题"
+       },
+       "runs": {
+        "calls": 3,
+        "ok": 3,
+        "avg_s": 0.4,
+        "check_pass": null
+       }
+      },
+      "rank": null,
+      "decision": "chosen",
+      "reason": "数据类能力，由信贷管理部指定：credit-records 1.0"
+     }
+    ],
+    "chosen": {
+     "agent_id": "credit-records",
+     "family": "credit-records",
+     "version": "1.0",
+     "display_name": "信贷记录专家",
+     "avatar": "Team-3"
+    },
+    "unfilled": null,
+    "model_reason": null,
+    "model_overruled": false
+   },
+   {
+    "key": "metrics",
+    "title": "查经营指标",
+    "capability": "report.metrics@1",
+    "capability_name": "查经营指标",
+    "kind": "data",
+    "family": "material",
+    "owner": "数据管理部",
+    "check": false,
+    "depends_on": [],
+    "duty": "关键经营与财务指标",
+    "candidates": [
+     {
+      "agent_id": "material",
+      "family": "material",
+      "version": "1.0",
+      "display_name": "资料专家",
+      "avatar": "Team-3",
+      "gates": {
+       "granted": false,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 96,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "report.metrics@1 验收题"
+       },
+       "runs": {
+        "calls": 40,
+        "ok": 40,
+        "avg_s": 5.1,
+        "check_pass": null
+       }
+      },
+      "rank": null,
+      "decision": "ineligible",
+      "reason": "没过资格：未开通：发起人的角色不能调用它"
+     }
+    ],
+    "chosen": null,
+    "unfilled": "数据类能力，由数据管理部指定的 material 族没有过三关的版本：资料专家：未开通：发起人的角色不能调用它",
+    "model_reason": null,
+    "model_overruled": false
+   },
+   {
     "key": "finance",
     "title": "财务分析",
     "capability": "analysis.finance@1",
+    "capability_name": "财务分析",
     "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": false,
     "depends_on": [
-     "profile"
+     "profile",
+     "metrics"
     ],
     "duty": "近三年盈利、偿债与现金流",
     "candidates": [
@@ -150,11 +258,17 @@
     "key": "risk",
     "title": "风险分析",
     "capability": "analysis.risk@1",
+    "capability_name": "风险分析",
     "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": false,
     "depends_on": [
-     "profile"
+     "profile",
+     "history",
+     "metrics"
     ],
-    "duty": "行业、担保与关联方风险",
+    "duty": "行业、经营与信用风险",
     "candidates": [
      {
       "agent_id": "risk-analyst",
@@ -182,22 +296,46 @@
       },
       "rank": null,
       "decision": "ineligible",
-      "reason": "没有在线实例"
+      "reason": "没过资格：离线：0/1 个实例在线"
      }
     ],
     "chosen": null,
-    "unfilled": "唯一的候选风险分析专家不在线",
+    "unfilled": "1 位候选都没过资格：风险分析专家：离线：0/1 个实例在线",
+    "model_reason": null,
+    "model_overruled": false
+   },
+   {
+    "key": "capital",
+    "title": "资本分析",
+    "capability": "analysis.capital@1",
+    "capability_name": "资本分析",
+    "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": false,
+    "depends_on": [
+     "metrics"
+    ],
+    "duty": "资本充足与杠杆",
+    "candidates": [],
+    "chosen": null,
+    "unfilled": "没有专家的名片声明了能力 analysis.capital@1",
     "model_reason": null,
     "model_overruled": false
    },
    {
     "key": "write",
-    "title": "写报告",
+    "title": "写授信调查报告",
     "capability": "report.write@1",
+    "capability_name": "写报告",
     "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": false,
     "depends_on": [
      "finance",
-     "risk"
+     "risk",
+     "capital"
     ],
     "duty": "授信调查报告初稿",
     "candidates": [
@@ -271,9 +409,13 @@
    },
    {
     "key": "verify",
-    "title": "核验",
+    "title": "数值核验",
     "capability": "check.numeric@1",
+    "capability_name": "数值核验",
     "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": true,
     "depends_on": [
      "write"
     ],
@@ -351,7 +493,11 @@
     "key": "edit",
     "title": "主编定稿",
     "capability": "report.edit@1",
+    "capability_name": "主编定稿",
     "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": false,
     "depends_on": [
      "verify"
     ],
@@ -431,6 +577,57 @@
     ]
    },
    {
+    "key": "history",
+    "label": "查历史审批记录",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "history-credit-records",
+      "member": "credit-records",
+      "agent_id": "credit-records",
+      "display_name": "信贷记录专家",
+      "avatar": "Team-3",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "查历史审批记录：历史授信申请、审批与履约",
+      "inputs": [],
+      "replacement": null,
+      "version": "1.0",
+      "capability": "credit.history@1",
+      "step": "history"
+     }
+    ]
+   },
+   {
+    "key": "metrics",
+    "label": "查经营指标",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "metrics",
+      "member": "",
+      "agent_id": "",
+      "display_name": "",
+      "avatar": "",
+      "state": "unfilled",
+      "active": true,
+      "issues": null,
+      "online": null,
+      "title": "查经营指标",
+      "inputs": [],
+      "replacement": null,
+      "version": null,
+      "capability": "report.metrics@1",
+      "step": "metrics",
+      "unfilled": "数据类能力，由数据管理部指定的 material 族没有过三关的版本：资料专家：未开通：发起人的角色不能调用它"
+     }
+    ]
+   },
+   {
     "key": "finance",
     "label": "财务分析",
     "cond": false,
@@ -448,7 +645,8 @@
       "online": 1,
       "title": "财务分析：近三年盈利、偿债与现金流",
       "inputs": [
-       "profile-customer-data"
+       "profile-customer-data",
+       "metrics"
       ],
       "replacement": null,
       "version": "1.0",
@@ -475,19 +673,49 @@
       "online": null,
       "title": "风险分析",
       "inputs": [
-       "profile-customer-data"
+       "profile-customer-data",
+       "history-credit-records",
+       "metrics"
       ],
       "replacement": null,
       "version": null,
       "capability": "analysis.risk@1",
       "step": "risk",
-      "unfilled": "唯一的候选风险分析专家不在线"
+      "unfilled": "1 位候选都没过资格：风险分析专家：离线：0/1 个实例在线"
+     }
+    ]
+   },
+   {
+    "key": "capital",
+    "label": "资本分析",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "capital",
+      "member": "",
+      "agent_id": "",
+      "display_name": "",
+      "avatar": "",
+      "state": "unfilled",
+      "active": true,
+      "issues": null,
+      "online": null,
+      "title": "资本分析",
+      "inputs": [
+       "metrics"
+      ],
+      "replacement": null,
+      "version": null,
+      "capability": "analysis.capital@1",
+      "step": "capital",
+      "unfilled": "没有专家的名片声明了能力 analysis.capital@1"
      }
     ]
    },
    {
     "key": "write",
-    "label": "写报告",
+    "label": "写授信调查报告",
     "cond": false,
     "active": true,
     "nodes": [
@@ -501,10 +729,11 @@
       "active": true,
       "issues": null,
       "online": 1,
-      "title": "写报告：授信调查报告初稿",
+      "title": "写授信调查报告：授信调查报告初稿",
       "inputs": [
        "finance-fin-insight",
-       "risk"
+       "risk",
+       "capital"
       ],
       "replacement": null,
       "version": "1.2",
@@ -515,7 +744,7 @@
    },
    {
     "key": "verify",
-    "label": "核验",
+    "label": "数值核验",
     "cond": false,
     "active": true,
     "nodes": [
@@ -529,7 +758,7 @@
       "active": true,
       "issues": null,
       "online": 1,
-      "title": "核验：复算报告里的数值与比率",
+      "title": "数值核验：复算报告里的数值与比率",
       "inputs": [
        "write-writer"
       ],
