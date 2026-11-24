@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>card preview</title>
+<!-- Plays the MCP Apps host for one card: handshake, tool input/result, size-changed, tools/call.
+     ?card=explore|readiness&scenario=<fixture>&w=<px>&late=<s> -->
+<style>
+  body { margin: 0; padding: 16px; background: #fff; }
+  iframe { border: 0; display: block; height: 120px; background: transparent; }
+</style>
+</head>
+<body>
+<iframe id="f"></iframe>
+<script>
+const q = new URLSearchParams(location.search);
+const card = q.get('card') || 'explore';
+const scenario = q.get('scenario') || 'credit5';
+const late = Number(q.get('late') || 0);
+const f = document.getElementById('f');
+f.style.width = `${Number(q.get('w') || 560)}px`;
+window.__log = [];
+let session = null;
+const post = (m) => f.contentWindow.postMessage({ jsonrpc: '2.0', ...m }, '*');
+async function start() {
+  const r = await fetch('/preview/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scenario, late }) });
+  session = await r.json();
+  window.__session = session;
+  if (card === 'readiness') post({ method: 'ui/notifications/tool-input', params: { arguments: { team: session.team } } });
+  post({ method: 'ui/notifications/tool-result', params: { structuredContent: card === 'readiness' ? { check_id: session.id } : { run_id: session.id } } });
+}
+window.addEventListener('message', async (e) => {
+  if (e.source !== f.contentWindow) return;
+  const m = e.data;
+  if (!m || m.jsonrpc !== '2.0') return;
+  window.__log.push(m);
+  const reply = (result) => post({ id: m.id, result });
+  if (m.method === 'ui/initialize') return reply({ protocolVersion: '2026-01-26', hostInfo: { name: 'preview', version: '0' }, hostCapabilities: {}, hostContext: {} });
+  if (m.method === 'ui/notifications/initialized') return start();
+  if (m.method === 'ui/notifications/size-changed') { f.style.height = `${m.params.height}px`; return; }
+  if (m.method === 'tools/call') {
+    if (m.params.name === 'apply_check') {
+      await fetch(`/preview/apply/${session.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: m.params.arguments.mode }) });
+    }
+    return reply({ structuredContent: { ok: true, team_id: 'team-preview' }, content: [] });
+  }
+  if (m.id !== undefined) reply({});
+});
+f.src = `/api/cards/${card}`;
+</script>
+</body>
+</html>

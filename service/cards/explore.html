@@ -7,7 +7,9 @@
 <!-- MCP App card for explore_team (contracts §6), motion from docs/design/discover.html.
      Gets {run_id} from the host bridge, follows GET /api/explore/{id} (+ SSE nudges),
      then shows the graph (graph.part.html), whose node avatars are the member anchors.
-     ?mock=1 replays the mockup without host or service. -->
+     A view with `steps` (contracts §9) gets one slot per step and the three gates / evidence / rank
+     of each candidate; without it the six-station flow is unchanged.
+     ?mock=1 replays the mockup without host or service; preview/ runs the steps scenarios. -->
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { background: transparent; }
@@ -64,6 +66,28 @@
   .ok2 { color: #1b8a5a; }
   .warn { color: #b26a00; }
   .fly { position: absolute; left: 0; top: 0; width: 32px; height: 32px; border-radius: 50%; pointer-events: none; z-index: 10; box-shadow: 0 4px 12px rgba(0,0,0,.12); opacity: 0; transform-origin: 0 0; }
+  /* steps mode (contracts §9): a slot per step; cells sit where their transform puts them, under a virtual camera */
+  .disc.steps .grid { display: block; min-height: 0; overflow: hidden; }
+  .disc.steps .gc { position: absolute; left: 0; top: 0; width: var(--cw, 90px); height: 100px; justify-content: flex-start; padding-top: 9px; will-change: transform, opacity; }
+  .gc .ver { position: absolute; top: 5px; left: 7px; font-size: 9.5px; color: #a1a1aa; display: none; }
+  .gc .nm .nt { position: relative; }
+  .gc .strike { position: absolute; left: 2px; right: 2px; top: 52%; height: 1px; background: #a1a1aa; transform-origin: 0 50%; transform: scaleX(0); }
+  .gc .ev { position: relative; width: 100%; height: 36px; flex-shrink: 0; }
+  .gc .ev > span { position: absolute; left: 50%; top: 1px; opacity: 0; transform: translateX(-50%); white-space: nowrap; }
+  .gc .ev > .l2 { top: 20px; }
+  .gt { display: flex; gap: 5px; padding-top: 4px; }
+  .gt i { width: 8px; height: 8px; border-radius: 50%; border: 1.3px solid #d4d4d8; position: relative; }
+  .gt i b { position: absolute; inset: -1.3px; border-radius: 50%; background: #22a06b; opacity: 0; }
+  .gt i.u b { background: #9ccfb5; }
+  .gt i.x b { background: #c4c4c8; }
+  .gc .pl.pin { background: #eaf3ff; color: #2463d6; }
+  .gc .pl.no { background: #eee; color: #999; }
+  .gc .pl.old { background: #f1f1f3; color: #8a8a8a; }
+  .gc .own { font-size: 10px; color: #a1a1aa; line-height: 16px; }
+  .disc.steps .slots { margin-left: auto; margin-right: auto; }
+  .disc.steps .slot { height: 78px; padding-bottom: 6px; }
+  .disc.steps .slot .lb { max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
+  .slot .cap { font-size: 9.5px; color: #a1a1aa; position: relative; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; line-height: 13px; }
 </style>
 </head>
 <body>
@@ -153,6 +177,7 @@ function ensureSlots(stations) {
 }
 
 function ingest(view) {
+  if (S.on || (Array.isArray(view.steps) && view.steps.length)) { ingestSteps(view); return; }
   const t = now();
   M.view = view;
   ensureSlots(view.stations || []);
@@ -220,6 +245,297 @@ function ingest(view) {
   }
 }
 
+// ---- steps mode (contracts §9): a branch per step. Data steps seat the designated expert; process steps
+//      show each candidate's three gates, then its evidence, then the rule's order, and seat the first.
+//      Facts are stamped on one cursor so they come one after another; a card mounted late (or a burst
+//      of facts) runs the cursor faster until it has caught up. Cells move by transform only; the grid
+//      keeps a fixed height and a virtual camera follows the newest fact. ----
+const GATES = [['granted', '已开通', '未开通'], ['released', '已上线', '未上线'], ['online', '在线', '不在线']];
+const gateMiss = (g) => (g ? GATES.find(([k]) => g[k] === false) || null : null);
+const pct = (x) => `${Math.round(x * 100)}%`;
+const vtag = (x) => (x ? (/^v/i.test(String(x)) ? String(x) : `v${x}`) : '');
+const evTags = (e) => {
+  const a = e?.acceptance, r = e?.runs;
+  return [a ? `验收 ${Math.round(a.score)}` : '', r?.check_pass != null ? `核验 ${pct(r.check_pass)}` : r?.calls ? `成功 ${pct(r.ok / r.calls)}` : ''];
+};
+// the capability under the step title: its name when the view carries one, else the catalog id; hidden when it repeats the title
+const capLabel = (st) => { const c = st.capability_name || st.capability || ''; return c && c !== st.title ? c : ''; };
+const SETTLED = new Set(['chosen', 'rejected', 'superseded', 'ineligible']);
+const S = { on: false, keys: '', steps: new Map(), cells: [], byId: new Map(), cursor: 0, fast: false, seq: 0, cam: [],
+  vr: 1, cols: 5, ch: 100, gap: 8, cw: 90, gw: 0, noteOn: false, note: null, noteT: 0 };
+
+// pace < 1 while the cursor runs ahead of the clock: the further behind the facts are shown, the faster they come
+function pace() {
+  const lag = S.cursor - now();
+  return S.fast ? 0.25 : lag > 0.6 ? Math.max(0.2, 0.6 / lag) : 1;
+}
+function stampS(minT, gap) {
+  S.cursor = Math.max(now(), minT, S.cursor + gap * pace());
+  return S.cursor;
+}
+// a one-row grid (one or two steps) keeps its cells centred while the row is not full
+const xy = (e) => ({ x: (e.i % S.cols) * (S.cw + S.gap) + (S.vr === 1 && e.n < S.cols ? ((S.cols - e.n) / 2) * (S.cw + S.gap) : 0),
+  y: Math.floor(e.i / S.cols) * (S.ch + S.gap) });
+function geom() {
+  const w = $('grid').clientWidth;
+  if (!w || w === S.gw) return;
+  S.gw = w;
+  S.cw = (w - S.gap * (S.cols - 1)) / S.cols;
+  $('grid').style.setProperty('--cw', `${S.cw}px`);
+}
+// grid order: by step, then (once ranked) by the rule's order; every change is a track entry the cell glides along
+const rankKey = (c) => (c.step.tRank == null ? 0 : c.v.rank != null ? c.v.rank : c.tFail != null ? 1000 : 500);
+function place(at) {
+  const n = S.cells.length;
+  [...S.cells].sort((a, b) => a.step.idx - b.step.idx || rankKey(a) - rankKey(b) || a.seq - b.seq).forEach((c, i) => {
+    const last = c.track[c.track.length - 1];
+    if (!last || last.i !== i || (S.vr === 1 && last.n !== n)) c.track.push({ t: at, i, n });
+  });
+}
+function glide(track, t, pos, dur) {
+  let from = pos(track[0]), to = from, t0 = track[0].t;
+  for (let j = 1; j < track.length && track[j].t <= t; j++) {
+    const p = eio(P(track[j].t, t0, t0 + dur));
+    from = { x: from.x + (to.x - from.x) * p, y: from.y + (to.y - from.y) * p };
+    to = pos(track[j]); t0 = track[j].t;
+  }
+  const p = eio(P(t, t0, t0 + dur));
+  return { x: from.x + (to.x - from.x) * p, y: from.y + (to.y - from.y) * p };
+}
+// camera: the row of the newest fact becomes the bottom visible row
+function camAt(c, at) {
+  const row = Math.floor(c.track[c.track.length - 1].i / S.cols), rows = Math.ceil(S.cells.length / S.cols);
+  S.cam.push({ t: at, i: Math.max(0, Math.min(row - (S.vr - 1), rows - S.vr)) });
+}
+const camY = (t) => (S.cam.length ? glide(S.cam, t, (k) => ({ x: 0, y: k.i * (S.ch + S.gap) }), 0.5).y : 0);
+
+function ensureStepSlots(steps) {
+  const keys = steps.map((s) => s.key).join('|');
+  if (keys === S.keys) return;
+  S.keys = keys;
+  const n = steps.length;
+  $('slots').style.gridTemplateColumns = `repeat(${Math.min(n, 6)}, 1fr)`;
+  $('slots').style.maxWidth = n < 3 ? `${(100 * n) / 3}%` : '';
+  $('slots').innerHTML = '';
+  for (const st of steps) {
+    let s = S.steps.get(st.key);
+    if (!s) { s = { key: st.key, idx: 0, v: st, cells: [], tRank: null, tEmpty: null }; S.steps.set(st.key, s); }
+    const d = document.createElement('div');
+    d.className = 'slot';
+    const cap = capLabel(st);
+    d.innerHTML = `<div class="bd"></div><div class="bs"></div><div class="avs"></div><span class="lb">${esc(st.title)}</span>${cap ? `<span class="cap">${esc(cap)}</span>` : ''}`;
+    d.title = [st.title, cap, st.unfilled].filter(Boolean).join(' · ');
+    $('slots').appendChild(d);
+    s.slot = d; s.bs = d.querySelector('.bs');
+    for (const c of s.cells) if (c.slotImg) { c.slotImg = null; landImg(c); }
+  }
+}
+
+function makeCell(s, v, id) {
+  const g = document.createElement('div');
+  g.className = 'gc';
+  g.innerHTML = `<span class="ver"></span><div class="avw"><img src="${av(v.avatar)}"><i class="dot"></i></div>`
+    + '<div class="nm"><span class="nt"></span><i class="strike"></i></div>'
+    + '<div class="ev"><span class="gt"><i><b></b></i><i><b></b></i><i><b></b></i></span><span class="pl e1"></span><span class="pl e2 l2"></span>'
+    + '<span class="pl pin">指定</span><span class="own l2"></span><span class="pl no l2"></span><span class="pl old">旧版本</span></div><span class="chk">✓</span>';
+  $('grid').appendChild(g);
+  const q = (sel) => g.querySelector(sel);
+  const c = { id, step: s, v, el: g, img: q('img'), chk: q('.chk'), dot: q('.dot'), nt: q('.nt'), strike: q('.strike'), ver: q('.ver'),
+    gt: q('.gt'), dots: [...g.querySelectorAll('.gt i')], e1: q('.e1'), e2: q('.e2'), pin: q('.pin'), own: q('.own'), no: q('.no'), old: q('.old'),
+    track: [], seq: S.seq++, tAppear: 0, tGate: null, tEv: null, tFail: null, tPin: null, tm: null, slotImg: null };
+  const f = document.createElement('img');
+  f.className = 'fly'; f.src = av(v.avatar);
+  $('disc').appendChild(f);
+  c.fly = f;
+  s.cells.push(c); S.cells.push(c); S.byId.set(id, c);
+  return c;
+}
+function fillCell(c, st) {
+  const v = c.v, fam = v.family || v.agent_id;
+  c.nt.textContent = v.display_name || v.agent_id;
+  // the version only matters when one family is here twice
+  c.ver.textContent = vtag(v.version);
+  c.ver.style.display = v.version && (st.candidates || []).filter((x) => (x.family || x.agent_id) === fam).length > 1 ? 'block' : 'none';
+  const [a, b] = evTags(v.evidence);
+  c.e1.textContent = a; c.e2.textContent = b;
+  const miss = gateMiss(v.gates);
+  c.no.textContent = miss ? miss[2] : v.reason || '未通过';
+  c.dots.forEach((d, k) => { const g = v.gates?.[GATES[k][0]]; d.className = g === false ? 'x' : g === 'unknown' ? 'u' : ''; });
+  c.gt.title = v.gates ? GATES.map(([k, yes, no]) => (v.gates[k] === false ? no : v.gates[k] === 'unknown' ? `${yes}（未核验）` : yes)).join(' · ') : '';
+  c.dot.classList.toggle('off', v.gates?.online === false);
+  const owner = st.owner || v.owner || '';
+  c.own.textContent = owner;
+  c.el.title = st.kind === 'data' ? owner || v.reason || '' : '';
+}
+function landImg(c) {
+  const img = document.createElement('img');
+  img.src = av(c.v.avatar);
+  img.style.opacity = 0;
+  c.step.slot.querySelector('.avs').appendChild(img);
+  c.slotImg = img;
+}
+
+function ingestSteps(view) {
+  const t = now();
+  M.view = view;
+  const steps = view.steps || [];
+  if (!S.on) {
+    S.on = true;
+    $('disc').classList.add('steps');
+    S.vr = steps.length <= 2 ? 1 : 2;
+    $('grid').style.height = `${S.vr * S.ch + (S.vr - 1) * S.gap}px`;
+    S.noteOn = steps.some((s) => s.kind !== 'data');
+    $('note').style.display = S.noteOn ? 'flex' : 'none';
+    // mounted after the run got going: replay what happened quickly
+    S.fast = view.state !== 'running' || steps.some((s) => (s.candidates || []).some((c) => c.gates));
+  } else if (S.fast && S.cursor <= t) S.fast = false;
+  ensureStepSlots(steps);
+  geom();
+  const k = pace();
+  const sweeping = view.state === 'running' && steps.some((s) => !s.chosen && !s.unfilled && s.state !== 'done' && s.state !== 'empty');
+  if (!sweeping && M.sweepEnd === null) {
+    const p = Math.max(0, t - M.sweep0) / 1.5, done = Math.floor(p);
+    M.sweepEnd = M.sweep0 + 1.5 * Math.max(1, p - done < 0.07 ? done : done + 1);
+  }
+  steps.forEach((st, si) => {
+    const s = S.steps.get(st.key);
+    s.v = st; s.idx = si;
+    for (const v of st.candidates || []) {
+      const id = `${st.key}|${v.agent_id}`;
+      let c = S.byId.get(id);
+      if (!c) {
+        c = makeCell(s, v, id);
+        c.tAppear = stampS(t, 0.27);
+        place(c.tAppear);
+        camAt(c, c.tAppear);
+      }
+      c.v = v;
+      fillCell(c, st);
+      if (st.kind === 'data') {
+        if (c.tPin == null) c.tPin = c.tAppear + 0.3 * k;
+        if (v.decision === 'ineligible' && c.tFail == null) c.tFail = stampS(c.tPin + 0.3 * k, 0.3);
+        continue;
+      }
+      if (v.gates && c.tGate == null) { c.tGate = stampS(c.tAppear + 0.35 * k, 0.3); camAt(c, c.tGate); }
+      if (c.tGate == null) continue;
+      const miss = v.decision === 'ineligible' || gateMiss(v.gates);
+      if (miss && c.tFail == null) c.tFail = c.tGate + 0.5;
+      if (!miss && v.evidence && c.tEv == null) { c.tEv = stampS(c.tGate + 0.55 * k, 0.4); camAt(c, c.tEv); }
+    }
+    if (st.kind !== 'data' && s.tRank == null && s.cells.length) {
+      const live = s.cells.filter((c) => c.tFail == null);
+      if (live.length && live.every((c) => c.tEv != null && (c.v.rank != null || SETTLED.has(c.v.decision)))) {
+        s.tRank = stampS(Math.max(...live.map((c) => c.tEv)) + 0.45 * k, 0.4);
+        place(s.tRank);
+        camAt(live.find((c) => c.v.decision === 'chosen') || live[0], s.tRank);
+      }
+    }
+    for (const c of s.cells) {
+      if (c.v.decision !== 'chosen' || c.tm != null) continue;
+      const after = st.kind === 'data' ? c.tPin + 0.35 * k : s.tRank != null ? s.tRank + 0.55 * k : null;
+      if (after == null) continue;
+      c.tm = stampS(after, 0.28);
+      landImg(c);
+      camAt(c, c.tm);
+    }
+    if (s.tEmpty == null && (st.unfilled || st.state === 'empty') && !s.cells.some((c) => c.tm != null)) {
+      s.tEmpty = stampS(Math.max(0, ...s.cells.map((c) => (c.tFail ?? c.tAppear) + 0.3)), 0.2);
+      s.slot.title = [st.title, capLabel(st), st.unfilled].filter(Boolean).join(' · ');
+    }
+  });
+  for (const s of S.steps.values()) {
+    const imgs = [...s.slot.querySelectorAll('.avs img')];
+    const w = 26, step = 17, total = w + step * (imgs.length - 1);
+    imgs.forEach((img, i) => { img.style.left = `calc(50% - ${total / 2}px + ${i * step}px)`; });
+  }
+  if ((view.state === 'done' || view.state === 'failed') && M.tDone === null) {
+    const lastLand = Math.max(0, ...S.cells.filter((c) => c.tm != null).map((c) => c.tm + 0.65));
+    M.tDone = Math.max(t, lastLand + 0.3, S.cursor + 0.3);
+    M.state = view.state;
+    if (M.state === 'failed') { M.noteOn = true; renderNote(); }
+  }
+}
+
+// the reason line: the newest ranked step, in the model's words unless the rule overruled it
+function stepWhy(s) {
+  const st = s.v, ch = (st.candidates || []).find((c) => c.decision === 'chosen');
+  if (!ch && st.unfilled) return `<b>${esc(st.title)}</b> ${esc(st.unfilled)}`;
+  const why = ch && (st.model_overruled ? ch.reason : st.model_reason || ch.reason);
+  return why ? `<b>${esc(ch.display_name)}</b> ${esc(why)}` : '';
+}
+
+function renderSteps(t, rel) {
+  geom();
+  const cy = camY(t);
+  const online = new Set();
+  for (const c of S.cells) {
+    const a = eo(P(t, c.tAppear, c.tAppear + 0.35));
+    const p = glide(c.track, t, xy, 0.45);
+    const s = c.step, d = c.v.decision;
+    let dx = 0;
+    if (c.tFail != null) { const sh = P(t, c.tFail, c.tFail + 0.5); if (sh > 0 && sh < 1) dx = Math.sin(sh * Math.PI * 6) * 4 * (1 - sh); }
+    let op = a;
+    if (c.tm != null && t > c.tm) op = a * (1 - 0.4 * eo(P(t, c.tm, c.tm + 0.4)));
+    else if (s.tRank != null && (d === 'rejected' || d === 'superseded')) op = a * (1 - 0.55 * eo(P(t, s.tRank + 0.35, s.tRank + 0.75)));
+    c.el.style.opacity = op;
+    c.el.style.transform = `translate(${p.x + dx}px, ${p.y - cy}px) scale(${0.85 + 0.15 * a})`;
+    const failed = c.tFail != null && t >= c.tFail;
+    if (c.el.classList.contains('off') !== failed) c.el.classList.toggle('off', failed);
+    c.strike.style.transform = `scaleX(${c.tFail != null ? eo(P(t, c.tFail, c.tFail + 0.3)) : 0})`;
+    // three gates light up one by one; passed candidates trade them for their evidence
+    const gIn = c.tGate != null ? eo(P(t, c.tGate, c.tGate + 0.2)) : 0;
+    const gOut = c.tEv != null ? eo(P(t, c.tEv, c.tEv + 0.18)) : 0;
+    const eIn = c.tEv != null ? eo(P(t, c.tEv + 0.12, c.tEv + 0.4)) : 0;
+    set(c.gt, gIn * (1 - gOut), `translate(-50%, ${-6 * gOut}px)`);
+    c.dots.forEach((el, i) => {
+      const l = c.tGate != null ? eo(P(t, c.tGate + 0.12 + 0.14 * i, c.tGate + 0.3 + 0.14 * i)) : 0;
+      set(el.firstChild, l, `scale(${0.4 + 0.6 * l})`);
+    });
+    const old = d === 'superseded' && s.tRank != null ? eo(P(t, s.tRank + 0.2, s.tRank + 0.5)) : 0;
+    set(c.e1, eIn * (1 - old), `translate(-50%, ${(1 - eIn) * 6}px)`);
+    set(c.e2, eIn * (1 - old), `translate(-50%, ${(1 - eIn) * 6}px)`);
+    set(c.old, old, `translate(-50%, ${(1 - old) * 6}px)`);
+    const pin = c.tPin != null ? eo(P(t, c.tPin, c.tPin + 0.25)) : 0;
+    set(c.pin, pin, `translateX(-50%) scale(${0.7 + 0.3 * pin})`);
+    set(c.own, failed ? 0 : pin, 'translateX(-50%)');
+    set(c.no, failed ? eo(P(t, c.tFail, c.tFail + 0.3)) : 0, 'translateX(-50%)');
+    const known = c.tGate ?? c.tPin;
+    const seen = known != null && t >= known;
+    c.dot.style.opacity = seen ? 1 : 0;
+    if (seen && c.v.gates?.online) online.add(c.v.agent_id);
+    const kk = c.tm != null ? eo(P(t, c.tm + 0.05, c.tm + 0.3)) : 0;
+    set(c.chk, kk, `scale(${0.5 + 0.5 * kk})`);
+    if (c.slotImg) {
+      const land = c.tm + 0.65;
+      fly(c.fly, rel(c.img), rel(c.slotImg), P(t, c.tm, land), 40);
+      c.slotImg.style.opacity = t >= land ? 1 : 0;
+    }
+  }
+  $('cnt').textContent = online.size ? `在线 ${online.size} 位` : '';
+  for (const s of S.steps.values()) {
+    const first = s.cells.find((c) => c.tm != null);
+    const land = first ? first.tm + 0.65 : Infinity;
+    const t1 = s.cells.length ? Math.min(...s.cells.map((c) => c.tAppear)) : Infinity;
+    const focus = t >= t1 && t < Math.min(land, s.tEmpty ?? Infinity) ? 0.45 * eo(P(t, t1, t1 + 0.3)) : 0;
+    s.bs.style.opacity = Math.max(focus, eo(P(t, land - 0.15, land + 0.2)));
+    const empty = s.tEmpty != null && t >= s.tEmpty;
+    if (s.slot.classList.contains('empty') !== empty) s.slot.classList.toggle('empty', empty);
+  }
+  if (!S.noteOn || M.graphAt !== null || M.noteOn) return;
+  let best = null, bestAt = -1;
+  for (const s of S.steps.values()) {
+    const at = s.tRank ?? s.tEmpty;
+    if (at != null && t >= at + 0.3 && at > bestAt && stepWhy(s)) { best = s; bestAt = at; }
+  }
+  if (best !== S.note) {
+    S.note = best;
+    S.noteT = t;
+    $('note').innerHTML = best ? `<span class="why">${stepWhy(best)}</span>` : '';
+    $('note').title = $('note').textContent;
+  }
+  $('note').style.opacity = best ? eo(P(t, S.noteT, S.noteT + 0.3)) : 0;
+}
+
 // ---- the graph replaces grid and slots once the exploration is done; its footer carries 保存为专家团.
 //      The note row is for a failed exploration, or for 保存为专家团 if the graph never loads. ----
 let saved = null;
@@ -235,7 +551,8 @@ function renderNote() {
   const n = $('note'), v = M.view;
   if (M.state === 'failed') { n.innerHTML = `<span class="why warn">${esc(v.error || '探索没有完成')}</span>`; return; }
   let why = '';
-  for (const st of v.stations || []) {
+  if (S.on) why = [...S.steps.values()].reverse().map(stepWhy).find(Boolean) || '';
+  for (const st of S.on ? [] : v.stations || []) {
     const lost = (st.candidates || []).filter((c) => c.decision === 'rejected' && c.online > 0);
     const win = (st.candidates || []).find((c) => c.decision === 'chosen' && c.reason);
     if (lost.length && win) { why = `<b>${esc(win.display_name)}</b> ${esc(win.reason)}`; break; }
@@ -301,8 +618,9 @@ function render(t) {
   set($('scan'), sweepOn ? Math.sin(Math.PI * pass) : 0, `translateX(${-90 + pass * (disc.clientWidth + 64)}px)`);
   const d = disc.getBoundingClientRect();
   const rel = (el) => { const r = el.getBoundingClientRect(); return { x: r.left - d.left - disc.clientLeft, y: r.top - d.top - disc.clientTop, w: r.width }; };
+  if (S.on) renderSteps(t, rel);
   let types = 0, insts = 0;
-  for (const c of M.order) {
+  for (const c of S.on ? [] : M.order) {
     const a = eo(P(t, c.tAppear, c.tAppear + 0.35));
     let tr = `scale(${0.85 + 0.15 * a})`;
     const off = !(c.v.online > 0);
@@ -323,14 +641,14 @@ function render(t) {
       c.slotImg.style.opacity = t >= land ? 1 : 0;
     }
   }
-  $('cnt').textContent = M.order.length && t >= M.order[0].tAppear ? `在线 ${types} 类 · ${insts} 个实例` : '';
+  if (!S.on) $('cnt').textContent = M.order.length && t >= M.order[0].tAppear ? `在线 ${types} 类 · ${insts} 个实例` : '';
   for (const [name, slot] of M.slotEls) {
     const first = M.order.find((c) => c.station === name && c.tm != null);
     const land = first ? first.tm + 0.65 : Infinity;
     slot.querySelector('.bs').style.opacity = eo(P(t, land - 0.15, land + 0.2));
   }
   const nt = M.tDone === null ? 0 : eo(P(t, M.tDone, M.tDone + 0.3));
-  if (M.graphAt === null || M.noteOn) {
+  if ((M.graphAt === null && !S.on) || M.noteOn) {
     $('note').style.display = M.tDone === null || !M.noteOn ? 'none' : 'flex';
     $('note').style.opacity = nt;
   }

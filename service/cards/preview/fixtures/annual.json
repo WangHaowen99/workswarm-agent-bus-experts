@@ -1,0 +1,470 @@
+{
+ "kind": "explore",
+ "id": "run-annual",
+ "goal": "编制工行 2025 年报的「经营分析」章节，交付前要过数值和引用核验",
+ "stations": [
+  {
+   "station": "查数",
+   "candidates": [
+    {
+     "agent_id": "material",
+     "display_name": "资料专家",
+     "avatar": "Team-3",
+     "online": 1,
+     "total": 1,
+     "load": 0,
+     "trial": null,
+     "decision": "chosen",
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "station": "分析",
+   "candidates": [
+    {
+     "agent_id": "finance-analyst",
+     "display_name": "财务分析专家",
+     "avatar": "Team-5",
+     "online": 2,
+     "total": 2,
+     "load": 0,
+     "trial": {
+      "score": 92,
+      "note": "净息差口径正确"
+     },
+     "decision": "chosen",
+     "reason": "两位候选中试答更准"
+    },
+    {
+     "agent_id": "fin-insight",
+     "display_name": "财务洞察专家",
+     "avatar": "Team-4",
+     "online": 1,
+     "total": 1,
+     "load": 0,
+     "trial": {
+      "score": 78,
+      "note": "漏了口径说明"
+     },
+     "decision": "rejected",
+     "reason": "试答 78 分"
+    },
+    {
+     "agent_id": "risk-analyst",
+     "display_name": "风险分析专家",
+     "avatar": "Team-6",
+     "online": 1,
+     "total": 1,
+     "load": 0,
+     "trial": null,
+     "decision": "chosen",
+     "reason": ""
+    },
+    {
+     "agent_id": "capital-analyst",
+     "display_name": "资本分析专家",
+     "avatar": "Team-6",
+     "online": 2,
+     "total": 2,
+     "load": 0,
+     "trial": null,
+     "decision": "chosen",
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "station": "图表",
+   "candidates": [
+    {
+     "agent_id": "chart",
+     "display_name": "图表专家",
+     "avatar": "Team-5",
+     "online": 1,
+     "total": 1,
+     "load": 0,
+     "trial": null,
+     "decision": "chosen",
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "station": "写作",
+   "candidates": [
+    {
+     "agent_id": "writer",
+     "display_name": "写作专家",
+     "avatar": "Team-3",
+     "online": 2,
+     "total": 2,
+     "load": 0,
+     "trial": null,
+     "decision": "chosen",
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "station": "核验",
+   "candidates": [
+    {
+     "agent_id": "numeric-checker",
+     "display_name": "数值核验员",
+     "avatar": "Team-6",
+     "online": 1,
+     "total": 1,
+     "load": 0,
+     "trial": null,
+     "decision": "chosen",
+     "reason": ""
+    },
+    {
+     "agent_id": "citation-checker",
+     "display_name": "引用核验员",
+     "avatar": "Team-5",
+     "online": 1,
+     "total": 1,
+     "load": 0,
+     "trial": null,
+     "decision": "chosen",
+     "reason": ""
+    },
+    {
+     "agent_id": "disclosure-officer",
+     "display_name": "披露专家",
+     "avatar": "Team-2",
+     "online": 0,
+     "total": 1,
+     "load": 0,
+     "trial": null,
+     "decision": "rejected",
+     "reason": "离线：0/1 个实例在线"
+    }
+   ]
+  },
+  {
+   "station": "主编",
+   "candidates": [
+    {
+     "agent_id": "editor-in-chief",
+     "display_name": "主编",
+     "avatar": "Team-4",
+     "online": 1,
+     "total": 1,
+     "load": 0,
+     "trial": null,
+     "decision": "chosen",
+     "reason": ""
+    }
+   ]
+  }
+ ],
+ "report_title": "经营分析",
+ "check_steps": [
+  "check"
+ ],
+ "plan": {
+  "state": "proposed",
+  "paused": false,
+  "goal": "编制工行 2025 年报的「经营分析」章节，交付前要过数值和引用核验",
+  "confirmed_at": null,
+  "rows": [
+   {
+    "key": "data",
+    "label": "查数",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "data-material",
+      "member": "material",
+      "agent_id": "material",
+      "display_name": "资料专家",
+      "avatar": "Team-3",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "查数：经营指标与原文页码",
+      "inputs": [],
+      "replacement": null
+     }
+    ]
+   },
+   {
+    "key": "ana",
+    "label": "分析",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "ana-finance-analyst",
+      "member": "finance-analyst",
+      "agent_id": "finance-analyst",
+      "display_name": "财务分析专家",
+      "avatar": "Team-5",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "分析：盈利能力与净息差",
+      "inputs": [
+       "data-material"
+      ],
+      "replacement": null
+     },
+     {
+      "id": "ana-risk-analyst",
+      "member": "risk-analyst",
+      "agent_id": "risk-analyst",
+      "display_name": "风险分析专家",
+      "avatar": "Team-6",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "分析：资产质量与拨备",
+      "inputs": [
+       "data-material"
+      ],
+      "replacement": null
+     },
+     {
+      "id": "ana-capital-analyst",
+      "member": "capital-analyst",
+      "agent_id": "capital-analyst",
+      "display_name": "资本分析专家",
+      "avatar": "Team-6",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "分析：资本充足与分红",
+      "inputs": [
+       "data-material"
+      ],
+      "replacement": null
+     }
+    ]
+   },
+   {
+    "key": "chart",
+    "label": "图表",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "chart-chart",
+      "member": "chart",
+      "agent_id": "chart",
+      "display_name": "图表专家",
+      "avatar": "Team-5",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "图表：表格与图表",
+      "inputs": [
+       "ana-finance-analyst",
+       "ana-risk-analyst",
+       "ana-capital-analyst"
+      ],
+      "replacement": null
+     }
+    ]
+   },
+   {
+    "key": "draft",
+    "label": "写作",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "draft-writer",
+      "member": "writer",
+      "agent_id": "writer",
+      "display_name": "写作专家",
+      "avatar": "Team-3",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "写作：经营分析章节初稿",
+      "inputs": [
+       "ana-finance-analyst",
+       "ana-risk-analyst",
+       "ana-capital-analyst",
+       "chart-chart"
+      ],
+      "replacement": null
+     }
+    ]
+   },
+   {
+    "key": "check",
+    "label": "核验",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "check-numeric-checker",
+      "member": "numeric-checker",
+      "agent_id": "numeric-checker",
+      "display_name": "数值核验员",
+      "avatar": "Team-6",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "核验：数值规则 N1–N7",
+      "inputs": [
+       "draft-writer"
+      ],
+      "replacement": null
+     },
+     {
+      "id": "check-citation-checker",
+      "member": "citation-checker",
+      "agent_id": "citation-checker",
+      "display_name": "引用核验员",
+      "avatar": "Team-5",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "核验：引用规则 C1–C2",
+      "inputs": [
+       "draft-writer"
+      ],
+      "replacement": null
+     }
+    ]
+   },
+   {
+    "key": "revise",
+    "label": "修订",
+    "cond": true,
+    "active": false,
+    "nodes": [
+     {
+      "id": "revise-writer",
+      "member": "writer",
+      "agent_id": "writer",
+      "display_name": "写作专家",
+      "avatar": "Team-3",
+      "state": "pending",
+      "active": false,
+      "issues": null,
+      "online": 1,
+      "title": "修订：按核验意见改稿",
+      "inputs": [
+       "check-numeric-checker",
+       "check-citation-checker"
+      ],
+      "replacement": null
+     }
+    ]
+   },
+   {
+    "key": "recheck",
+    "label": "复核",
+    "cond": true,
+    "active": false,
+    "nodes": [
+     {
+      "id": "recheck-numeric-checker",
+      "member": "numeric-checker",
+      "agent_id": "numeric-checker",
+      "display_name": "数值核验员",
+      "avatar": "Team-6",
+      "state": "pending",
+      "active": false,
+      "issues": null,
+      "online": 1,
+      "title": "复核：复核",
+      "inputs": [
+       "revise-writer"
+      ],
+      "replacement": null
+     },
+     {
+      "id": "recheck-citation-checker",
+      "member": "citation-checker",
+      "agent_id": "citation-checker",
+      "display_name": "引用核验员",
+      "avatar": "Team-5",
+      "state": "pending",
+      "active": false,
+      "issues": null,
+      "online": 1,
+      "title": "复核：复核",
+      "inputs": [
+       "revise-writer"
+      ],
+      "replacement": null
+     }
+    ]
+   },
+   {
+    "key": "review",
+    "label": "审阅",
+    "cond": true,
+    "active": false,
+    "nodes": [
+     {
+      "id": "review",
+      "member": "user",
+      "agent_id": "user",
+      "display_name": "你",
+      "avatar": "",
+      "state": "pending",
+      "active": false,
+      "issues": null,
+      "online": null,
+      "title": "审阅：审阅",
+      "inputs": [
+       "recheck-numeric-checker",
+       "recheck-citation-checker"
+      ],
+      "replacement": null
+     }
+    ]
+   },
+   {
+    "key": "final",
+    "label": "主编",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "final-editor-in-chief",
+      "member": "editor-in-chief",
+      "agent_id": "editor-in-chief",
+      "display_name": "主编",
+      "avatar": "Team-4",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "主编：汇总交付",
+      "inputs": [
+       "check-numeric-checker",
+       "check-citation-checker"
+      ],
+      "replacement": null
+     }
+    ]
+   }
+  ],
+  "taken": {
+   "fail": false,
+   "pass": false,
+   "refail": false,
+   "repass": false
+  },
+  "review": null,
+  "report": null
+ }
+}
