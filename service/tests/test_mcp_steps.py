@@ -162,6 +162,7 @@ async def test_the_leader_splits_the_task_and_gets_one_task_per_step(svc: Simple
     async with Client(server) as c:
         desc = next(t for t in (await c.list_tools()).tools if t.name == "explore_team")
         assert "只拆一步" in desc.description and "check.numeric@1 数值核验（核验）" in desc.description
+        assert "宁少勿多" in desc.description
         assert "customer.overdue@1 查逾期客户（数据）" in desc.description
         assert set(desc.input_schema["properties"]) == {"goal", "steps"}
         # the step item is inline: no $ref / anyOf for the model gateway to trip on
