@@ -1,0 +1,80 @@
+{
+  "_note": "虚构的演示数据：信贷管理部授信审批系统（老系统）里的历年审批记录。客户名与 experts/data/customers.json 一致；人员、金额、条件均为虚构，金额单位万元。",
+  "system": "授信审批系统",
+  "as_of": "2026-10-31",
+  "staff": {
+    "wangmin": {"name": "王敏", "title": "客户经理"},
+    "zhaolei": {"name": "赵磊", "title": "客户经理"},
+    "sunli": {"name": "孙丽", "title": "客户经理"},
+    "liqiang": {"name": "李强", "title": "风险经理"}
+  },
+  "scopes": {
+    "risk-manager": {"scope": "branch", "label": "全分行"},
+    "customer-manager": {"scope": "own", "label": "本人管户"}
+  },
+  "customers": [
+    {"name": "A 公司", "manager": "wangmin", "approvals": [
+      {"date": "2021-03-18", "kind": "新增授信", "amount": 3000, "term_months": 12, "guarantee": "厂房抵押", "decision": "同意", "level": "支行审批", "note": ""},
+      {"date": "2022-03-10", "kind": "续授信", "amount": 3500, "term_months": 12, "guarantee": "厂房抵押＋实控人保证", "decision": "同意", "level": "分行贷审会", "note": "订单增长，提额 500 万元"},
+      {"date": "2023-03-22", "kind": "续授信", "amount": 3500, "term_months": 12, "guarantee": "厂房抵押＋实控人保证", "decision": "同意", "level": "分行贷审会", "note": ""},
+      {"date": "2024-03-15", "kind": "续授信", "amount": 4000, "term_months": 12, "guarantee": "厂房抵押＋实控人保证", "decision": "有条件同意", "level": "分行贷审会", "note": "条件：追加设备抵押，按季报送财务报表"},
+      {"date": "2025-03-20", "kind": "续授信", "amount": 3500, "term_months": 12, "guarantee": "厂房、设备抵押＋实控人保证", "decision": "有条件同意", "level": "分行贷审会", "note": "下游回款放缓，压降 500 万元；条件：落实应收账款质押"},
+      {"date": "2026-03-18", "kind": "续授信", "amount": 3200, "term_months": 12, "guarantee": "厂房、设备抵押＋应收账款质押", "decision": "有条件同意", "level": "分行贷审会", "note": "压降 300 万元；条件：回款账户由本行监管"},
+      {"date": "2026-09-14", "kind": "展期申请", "amount": 1200, "term_months": 6, "guarantee": "原担保不变", "decision": "否决", "level": "分行贷审会", "note": "现金流不足以覆盖展期后的还款计划，转入关注类管理"}
+    ]},
+    {"name": "B 公司", "manager": "wangmin", "approvals": [
+      {"date": "2022-05-09", "kind": "新增授信", "amount": 600, "term_months": 12, "guarantee": "应收账款质押", "decision": "同意", "level": "支行审批", "note": ""},
+      {"date": "2023-05-11", "kind": "续授信", "amount": 800, "term_months": 12, "guarantee": "应收账款质押", "decision": "同意", "level": "支行审批", "note": ""},
+      {"date": "2024-05-08", "kind": "续授信", "amount": 900, "term_months": 12, "guarantee": "应收账款质押＋股东保证", "decision": "同意", "level": "分行信贷审批部", "note": ""},
+      {"date": "2025-05-13", "kind": "续授信", "amount": 900, "term_months": 12, "guarantee": "应收账款质押＋股东保证", "decision": "同意", "level": "分行信贷审批部", "note": ""},
+      {"date": "2026-05-12", "kind": "续授信", "amount": 860, "term_months": 12, "guarantee": "应收账款质押＋股东保证", "decision": "有条件同意", "level": "分行信贷审批部", "note": "条件：回款账户由本行监管"}
+    ]},
+    {"name": "C 公司", "manager": "wangmin", "approvals": [
+      {"date": "2020-08-03", "kind": "新增授信", "amount": 1500, "term_months": 24, "guarantee": "担保公司保证", "decision": "同意", "level": "分行贷审会", "note": ""},
+      {"date": "2022-08-15", "kind": "续授信", "amount": 1800, "term_months": 24, "guarantee": "担保公司保证", "decision": "有条件同意", "level": "分行贷审会", "note": "条件：项目回款进入监管账户"},
+      {"date": "2024-08-20", "kind": "续授信", "amount": 1500, "term_months": 12, "guarantee": "担保公司保证", "decision": "有条件同意", "level": "分行贷审会", "note": "工程款回收慢，压降 300 万元"},
+      {"date": "2025-08-19", "kind": "续授信", "amount": 1450, "term_months": 12, "guarantee": "担保公司保证＋应收账款质押", "decision": "有条件同意", "level": "分行贷审会", "note": "条件：追加应收账款质押"},
+      {"date": "2026-07-30", "kind": "展期申请", "amount": 1450, "term_months": 6, "guarantee": "原担保不变", "decision": "否决", "level": "分行贷审会", "note": "工程款被拖欠，第一还款来源不足，转入次级类"}
+    ]},
+    {"name": "D 公司", "manager": "wangmin", "approvals": [
+      {"date": "2021-11-02", "kind": "新增授信", "amount": 1500, "term_months": 12, "guarantee": "房产抵押", "decision": "同意", "level": "支行审批", "note": ""},
+      {"date": "2022-11-08", "kind": "续授信", "amount": 1800, "term_months": 12, "guarantee": "房产抵押", "decision": "同意", "level": "分行信贷审批部", "note": ""},
+      {"date": "2023-11-06", "kind": "续授信", "amount": 2000, "term_months": 12, "guarantee": "房产抵押", "decision": "同意", "level": "分行信贷审批部", "note": ""},
+      {"date": "2024-11-12", "kind": "续授信", "amount": 2100, "term_months": 12, "guarantee": "房产抵押", "decision": "同意", "level": "分行贷审会", "note": ""},
+      {"date": "2025-11-10", "kind": "续授信", "amount": 2100, "term_months": 12, "guarantee": "房产抵押", "decision": "同意", "level": "分行贷审会", "note": ""}
+    ]},
+    {"name": "G 公司", "manager": "zhaolei", "approvals": [
+      {"date": "2022-04-06", "kind": "新增授信", "amount": 1000, "term_months": 12, "guarantee": "设备抵押", "decision": "同意", "level": "支行审批", "note": ""},
+      {"date": "2024-04-10", "kind": "续授信", "amount": 1000, "term_months": 12, "guarantee": "设备抵押", "decision": "有条件同意", "level": "分行信贷审批部", "note": "出口订单下滑；条件：按月报送订单情况"},
+      {"date": "2025-04-09", "kind": "续授信", "amount": 920, "term_months": 12, "guarantee": "设备抵押＋实控人保证", "decision": "有条件同意", "level": "分行信贷审批部", "note": "压降 80 万元"}
+    ]},
+    {"name": "H 公司", "manager": "zhaolei", "approvals": [
+      {"date": "2021-06-21", "kind": "新增授信", "amount": 3000, "term_months": 24, "guarantee": "厂房抵押", "decision": "同意", "level": "分行贷审会", "note": ""},
+      {"date": "2023-06-19", "kind": "续授信", "amount": 4500, "term_months": 24, "guarantee": "厂房抵押＋设备抵押", "decision": "同意", "level": "分行贷审会", "note": "新增产线，提额 1,500 万元"},
+      {"date": "2025-06-23", "kind": "续授信", "amount": 4100, "term_months": 12, "guarantee": "厂房、设备抵押＋应收账款质押", "decision": "有条件同意", "level": "分行贷审会", "note": "主机厂账期延长；条件：追加应收账款质押"}
+    ]},
+    {"name": "I 公司", "manager": "zhaolei", "approvals": [
+      {"date": "2023-02-14", "kind": "新增授信", "amount": 500, "term_months": 12, "guarantee": "股东保证", "decision": "同意", "level": "支行审批", "note": ""},
+      {"date": "2024-02-19", "kind": "续授信", "amount": 450, "term_months": 12, "guarantee": "股东保证", "decision": "有条件同意", "level": "支行审批", "note": "销售下滑，压降 50 万元"},
+      {"date": "2025-02-17", "kind": "续授信", "amount": 380, "term_months": 12, "guarantee": "股东保证＋存货质押", "decision": "有条件同意", "level": "分行信贷审批部", "note": "压降 70 万元；条件：追加存货质押"},
+      {"date": "2026-03-02", "kind": "展期申请", "amount": 380, "term_months": 6, "guarantee": "原担保不变", "decision": "否决", "level": "分行信贷审批部", "note": "经营基本停滞，启动清收"}
+    ]},
+    {"name": "N 公司", "manager": "sunli", "approvals": [
+      {"date": "2022-09-05", "kind": "新增授信", "amount": 2500, "term_months": 12, "guarantee": "土地使用权抵押", "decision": "同意", "level": "分行贷审会", "note": ""},
+      {"date": "2024-09-09", "kind": "续授信", "amount": 3000, "term_months": 12, "guarantee": "土地使用权抵押", "decision": "有条件同意", "level": "分行贷审会", "note": "条件：新厂区环保验收后放款"},
+      {"date": "2025-09-08", "kind": "续授信", "amount": 2980, "term_months": 12, "guarantee": "土地使用权抵押＋实控人保证", "decision": "同意", "level": "分行贷审会", "note": ""}
+    ]},
+    {"name": "P 公司", "manager": "sunli", "approvals": [
+      {"date": "2021-07-12", "kind": "新增授信", "amount": 3000, "term_months": 24, "guarantee": "厂房抵押", "decision": "同意", "level": "分行贷审会", "note": ""},
+      {"date": "2023-07-17", "kind": "续授信", "amount": 4000, "term_months": 24, "guarantee": "厂房抵押＋担保公司保证", "decision": "有条件同意", "level": "分行贷审会", "note": "条件：钢材价格大幅波动时提前报告"},
+      {"date": "2025-07-14", "kind": "续授信", "amount": 3570, "term_months": 12, "guarantee": "厂房抵押＋担保公司保证", "decision": "有条件同意", "level": "分行贷审会", "note": "压降 430 万元"},
+      {"date": "2026-08-04", "kind": "展期申请", "amount": 3570, "term_months": 12, "guarantee": "原担保不变", "decision": "否决", "level": "分行贷审会", "note": "在建项目停工，转入次级类"}
+    ]},
+    {"name": "R 公司", "manager": "sunli", "approvals": [
+      {"date": "2022-12-01", "kind": "新增授信", "amount": 5000, "term_months": 24, "guarantee": "设备抵押＋母公司保证", "decision": "同意", "level": "总行审批", "note": "大额授信，报总行审批"},
+      {"date": "2024-01-15", "kind": "续授信", "amount": 6000, "term_months": 24, "guarantee": "设备抵押＋母公司保证", "decision": "有条件同意", "level": "总行审批", "note": "条件：产能利用率低于六成时压降额度"},
+      {"date": "2025-01-20", "kind": "续授信", "amount": 5200, "term_months": 12, "guarantee": "设备抵押＋母公司保证", "decision": "有条件同意", "level": "总行审批", "note": "产能利用率不足，压降 800 万元"},
+      {"date": "2026-04-27", "kind": "展期申请", "amount": 5200, "term_months": 12, "guarantee": "原担保不变", "decision": "否决", "level": "总行审批", "note": "出现资不抵债迹象，转入可疑类，移交资产保全部"}
+    ]}
+  ]
+}
