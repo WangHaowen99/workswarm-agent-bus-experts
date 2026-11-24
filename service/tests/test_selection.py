@@ -107,6 +107,17 @@ def test_card_that_fails_the_platform_review_cannot_be_chosen():
     assert reasons["x"].startswith("没过资格：未发布：名片核对不过")
 
 
+def test_card_fields_survive_protobuf_struct_numbers():
+    import json
+    raw = json.loads(cap_card("numeric-checker-v2", "数值核验员", "Team-6", ["check.numeric@1"],
+                              family="numeric-checker", version="2.0.0"))
+    raw["capabilities"]["extensions"][0]["params"].update(max_concurrency=2.0, contact="ops@example.com")
+    p = parse_card("numeric-checker-v2", json.dumps(raw))
+    assert (p.family, p.version, p.max_concurrency, p.contact) == ("numeric-checker", "2.0.0", 2, "ops@example.com")
+    raw["capabilities"]["extensions"][0]["params"]["max_concurrency"] = 3.0
+    assert parse_card("numeric-checker-v2", json.dumps(raw)).digest != p.digest  # part of the card digest
+
+
 def test_validate_steps():
     steps = [{"key": "write", "title": "写报告", "capability": "report.write@1", "depends_on": ["data", "ana"]},
              {"key": "ana", "title": "分析", "capability": "analysis.risk@1", "depends_on": ["data"]},

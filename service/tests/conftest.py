@@ -66,6 +66,7 @@ class FakeRdc:
         # login token -> {"user_id", "roles", "allowed": set of agent ids}; RDC's invocations:check
         self.users: dict[str, dict[str, Any]] = {}
         self.checks: list[list[str]] = []
+        self.operations: list[str] = []
 
         @self.app.post("/v2/authorization/invocations:check")
         async def check(request: Request) -> JSONResponse:
@@ -80,6 +81,7 @@ class FakeRdc:
             if not 1 <= len(targets) <= 64:
                 return JSONResponse({"code": "INVALID_ARGUMENT"}, 400)
             self.checks.append(list(targets))
+            self.operations.append(str(body.get("operation")))
             return JSONResponse({"userId": user["user_id"], "roles": user["roles"], "results": [
                 {"agentId": a, "allowed": a in user["allowed"]} for a in targets]})
 
