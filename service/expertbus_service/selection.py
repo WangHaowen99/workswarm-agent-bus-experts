@@ -133,6 +133,12 @@ def _cycle(steps: list[Step]) -> str:
 
 # ---- the rule (pure) ------------------------------------------------------------------------------------
 
+
+def short_version(v: str | None, missing: str = "无版本号") -> str:
+    """How people read versions (cards, plugin page): 1.0.0 -> v1.0; 2.0 -> v2.0."""
+    m = re.match(r"v?(\d+)\.(\d+)", v or "")
+    return f"v{m.group(1)}.{m.group(2)}" if m else (v or missing)
+
 def failed_gates(gates: dict[str, Any], require_initiator: bool) -> list[str]:
     """Names of the gates a candidate does not pass. ``granted: "unknown"`` passes only when the platform
     does not require an initiator (§9.3)."""
@@ -291,13 +297,13 @@ def explain(step: dict[str, Any], outcome: dict[str, Any], require_initiator: bo
             reasons[aid] = "没过资格：" + "；".join(gate_texts(c, d["failed"], require_initiator, family, owner))
         elif d["decision"] == "superseded":
             top = cands[d["superseded_by"]]
-            reasons[aid] = f"同族有更高版本 {top['agent_id']}（{top.get('version') or '无版本号'}），只留最高版本"
+            reasons[aid] = f"同族有更高版本 {top.get('display_name') or top['agent_id']} {short_version(top.get('version'))}，只留最高版本"
         elif d["decision"] == "chosen" and kind == "data":
-            reasons[aid] = f"数据类能力，由{owner}指定：{c.get('family')} {c.get('version') or ''}".rstrip() + note
+            reasons[aid] = f"数据类能力，由{owner}指定：{c.get('display_name') or c.get('family')} {short_version(c.get('version'), '')}".rstrip() + note
         elif d["decision"] == "chosen":
             if len(order) == 1 and any(x["superseded_by"] == aid for x in dec.values()):
                 # older versions of its family passed the gates too: it is the only one ranked, not the only one eligible
-                reasons[aid] = f"过三关的同族最高版本（{c.get('version') or '无版本号'}）：{evidence_text(c)}{note}"
+                reasons[aid] = f"过三关的同族最高版本 {short_version(c.get('version'))}：{evidence_text(c)}{note}"
             elif len(order) == 1:
                 reasons[aid] = f"唯一过三关的候选：{evidence_text(c)}{note}"
             else:
