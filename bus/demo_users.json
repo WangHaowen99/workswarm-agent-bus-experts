@@ -1,5 +1,5 @@
 {
-  "_note": "演示用的登录用户和 Agent Bus 角色（虚构人员）。busctl users 按此建 Keycloak 用户、同步到 RDC、设角色可调用的专家（RDC 只接受给已登记的专家授权）；密码只在 .local/bus/users.json。客户数据（customer-data、credit-records）只开给客户经理和风险经理。",
+  "_note": "演示用的登录用户和 Agent Bus 角色（虚构人员）。busctl users 按此建 Keycloak 用户、同步到 RDC、设角色可调用的专家（RDC 只接受给已登记的专家授权）；密码只在 .local/bus/users.json。客户数据：customer-data 开给客户经理、风险经理和年报编制（年报按全分行统计），credit-records 只开给客户经理和风险经理。",
   "users": [
     {"username": "wangmin", "name": "王敏", "roles": ["customer-manager"]},
     {"username": "liqiang", "name": "李强", "roles": ["risk-manager"]},
@@ -16,7 +16,7 @@
       "editor-in-chief"]},
     "intern": {"name": "实习生", "agents": ["material", "fin-insight", "chart", "writer", "numeric-checker"]},
     "annual-report": {"name": "年报编制", "agents": [
-      "material", "finance-analyst", "fin-insight", "risk-analyst", "capital-analyst", "chart", "visualizer", "writer",
+      "customer-data", "material", "finance-analyst", "fin-insight", "risk-analyst", "capital-analyst", "chart", "visualizer", "writer",
       "report-writer", "numeric-checker", "numeric-checker-v2", "citation-checker", "editor-in-chief",
       "disclosure-officer"]}
   }

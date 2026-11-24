@@ -11,7 +11,8 @@
   },
   "scopes": {
     "risk-manager": {"scope": "branch", "label": "全分行"},
-    "customer-manager": {"scope": "own", "label": "本人管户"}
+    "customer-manager": {"scope": "own", "label": "本人管户"},
+    "annual-report": {"scope": "branch", "label": "全分行（年报统计）"}
   },
   "customers": [
     {"name": "A 公司", "sub_branch": "城南支行", "manager": "wangmin", "industry": "精密制造", "loan": 3200, "overdue_days": 47, "category": "关注"},
