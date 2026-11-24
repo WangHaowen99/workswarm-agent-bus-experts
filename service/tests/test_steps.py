@@ -415,3 +415,18 @@ async def test_graph_gets_the_steps_of_a_step_run_and_of_its_check(services, rdc
     assert k2["selection_id"] == check.check_id and k2["team_id"] == team["id"] and len(k2["steps"]) == 2
     assert k3 == {}  # the six-station flow: the old call
     assert k4["steps"] == team["steps"]
+
+
+def test_the_platform_suite_tells_a_full_analysis_from_a_current_year_digest():
+    """service/trials.json: financial analysis has a question on the year-on-year change and one on the current
+    year only, so an expert that only reads the current year (fin-insight) passes at 75, below a full one."""
+    from expertbus_service.acceptance import load_suite
+    from expertbus_service.config import SERVICE_ROOT
+    from expertbus_service.gateway import Answer
+    from expertbus_service.trials import score
+
+    questions = load_suite(SERVICE_ROOT / "trials.json")["analysis.finance@1"]
+    full = "净利息收益率 1.28%，比 2024 年下降 14 个基点；净利润 3,707.66 亿元，加权平均净资产收益率 9.45%。"
+    digest = "2025 年：净利息收益率 1.28%；净利润 3,707.66 亿元；加权平均净资产收益率 9.45%。"
+    mean = lambda text: round(sum(score(q, Answer(text=text))[0] for q in questions) / len(questions))  # noqa: E731
+    assert len(questions) == 2 and mean(full) == 100 and mean(digest) == 75
