@@ -22,23 +22,28 @@
 
 ## 1. 专家目录（agent id → 显示名 → 工位）
 
-| agent_id | 显示名 | 工位 | 头像 |
-|---|---|---|---|
-| material | 资料专家 | 查数 | Team-3 |
-| finance-analyst | 财务分析专家 | 分析 | Team-5 |
-| fin-insight | 财务洞察专家（另一团队发布，和财务分析专家竞争同一工位） | 分析 | Team-4 |
-| risk-analyst | 风险分析专家 | 分析 | Team-6 |
-| capital-analyst | 资本分析专家 | 分析 | Team-6 |
-| chart | 图表专家 | 图表 | Team-5 |
-| visualizer | 可视化专家（图表工位的替补） | 图表 | Team-4 |
-| writer | 写作专家 | 写作 | Team-3 |
-| numeric-checker | 数值核验员 | 核验 | Team-6 |
-| citation-checker | 引用核验员 | 核验 | Team-5 |
-| editor-in-chief | 主编 | 主编 | Team-4 |
-| disclosure-officer | 披露专家 | 披露（不在六工位内） | Team-2 |
-| customer-data | 客户资料专家（数据管理部发布；按调用者的数据范围查对公客户台账，见第 8 节） | 查数 | Team-2 |
+| agent_id | 显示名 | 工位 | 能力（9.1） | 负责团队 | family | 头像 |
+|---|---|---|---|---|---|---|
+| material | 资料专家 | 查数 | report.metrics@1 | 数据管理部 | material | Team-3 |
+| finance-analyst | 财务分析专家 | 分析 | analysis.finance@1 | 财务部 | finance-analyst | Team-5 |
+| fin-insight | 财务洞察专家（另一团队发布，和财务分析专家竞争同一工位） | 分析 | analysis.finance@1 | 洞见数据工作室 | fin-insight | Team-4 |
+| risk-analyst | 风险分析专家 | 分析 | analysis.risk@1 | 风险管理部 | risk-analyst | Team-6 |
+| capital-analyst | 资本分析专家 | 分析 | analysis.capital@1 | 资产负债管理部 | capital-analyst | Team-6 |
+| chart | 图表专家 | 图表 | chart.render@1 | 金融科技部 | chart | Team-5 |
+| visualizer | 可视化专家（图表工位的替补） | 图表 | chart.render@1 | 数字化运营部 | visualizer | Team-4 |
+| writer | 写作专家 | 写作 | report.write@1 | 办公室 | writer | Team-3 |
+| report-writer | 报告撰写专家（另一部门发布，和写作专家竞争 report.write@1） | —（只按能力选） | report.write@1 | 战略研究部 | report-writer | Team-3 |
+| numeric-checker | 数值核验员 | 核验 | check.numeric@1 | 财务部 | numeric-checker | Team-6 |
+| numeric-checker-v2 | 数值核验员（第 2 版） | —（只按能力选） | check.numeric@1 | 财务部 | numeric-checker | Team-6 |
+| citation-checker | 引用核验员 | 核验 | check.citation@1 | 内控合规部 | citation-checker | Team-5 |
+| editor-in-chief | 主编 | 主编 | report.edit@1 | 办公室 | editor-in-chief | Team-4 |
+| disclosure-officer | 披露专家 | 披露（不在六工位内） | 无（目录里没有披露能力，核对会标出问题） | 董事会办公室 | disclosure-officer | Team-2 |
+| customer-data | 客户资料专家（按调用者的数据范围查对公客户台账，见第 8 节） | 查数 | customer.overdue@1、customer.profile@1 | 数据管理部 | customer-data | Team-2 |
+| credit-records | 信贷记录专家（老系统加一层 A2A 接口，`experts/legacy_credit/`，经 `POST /api/connect` 接入；数据范围同第 8 节） | —（只按能力选） | credit.history@1 | 信贷管理部 | credit-records | Team-3 |
 
-头像名对应 WorkSwarm 前端 `src/assets/Team-*.svg`，取值等于 WorkSwarm 团队区按 member_name 算出的头像（`Team-{2 + h % 5}`，h 为把 `-` 换成 `_` 后的 `h = h*33 + c` 哈希，见 `utils/teamMemberAvatar.ts`）：团队区不读卡片里的头像，两处一致飞入时才不换脸。工位顺序：查数 → 分析 → 图表 → 写作 → 核验 → 主编。
+头像名对应 WorkSwarm 前端 `src/assets/Team-*.svg`，取值等于 WorkSwarm 团队区按 member_name 算出的头像（`Team-{2 + h % 5}`，h 为把 `-` 换成 `_` 后的 `h = h*33 + c` 哈希，见 `utils/teamMemberAvatar.ts`）：团队区不读卡片里的头像，两处一致飞入时才不换脸。member_name 是 family（9.2），所以 numeric-checker-v2 的头像按 `numeric-checker` 算，和 v1 相同。工位顺序：查数 → 分析 → 图表 → 写作 → 核验 → 主编。工位为「—」的专家名片不带 `station:` 标签，旧的六工位流程看不到它们。
+
+联系方式（profile `contact`）按负责团队取，见 `experts/expertbus_expert/roles/__init__.py` 的 `CONTACTS`（虚构地址）。
 
 ## 2. AgentCard（RDC 登记内容）
 
@@ -46,6 +51,12 @@
 - `skills[]`：每项 `{id, name, description, tags}`，`name` 是卡片上「能完成的任务」的芯片文字；`tags` 里放 `station:<工位>`。
 - `capabilities.streaming = true`；`capabilities.extensions` 里一项 `uri = "urn:expert-bus:profile:v1"`，`params = {display_name, avatar, category, stream_profile: "expert-bus/stream/v1", publisher}`。
 - RDC 的 `region` 字段填机器名（节点代理的 `name`）。
+- **9.2 新字段的落地**（`experts/expertbus_expert/host.py` 的 `profile_params`）：
+  - `skills[]`：`id` 是能力编号，`name` 取目录里的名字（`roles/__init__.py` 的 `CAPABILITIES`，与 `service/capabilities.json` 一致，专家测试会比对）；`description` 是这位专家怎么做这项工作。六工位流程里的专家每项技能仍带 `station:<工位>`，其余专家 `tags` 为空（JSON 里不出现 `tags` 键）。
+  - profile `params` 新增 `owner`（与 `publisher` 相同）、`family`（缺省等于 agent_id）、`contact`（负责团队的联系地址）、`max_concurrency`（这个实例的并发槽数，取宿主 `--max-concurrency`；protobuf Struct 存数字，JSON 里是 `1.0` 这样的浮点数，读的一方按整数用）。
+  - 名片 `version`：第一个版本 `1.0.0`，numeric-checker-v2 为 `2.0.0`。
+  - 卡片摘要（`card_digest`）包含这些字段，所以同一专家的各实例要用相同的 `--max-concurrency`，否则会被当成名片变了。
+- **调用关联**：专家宿主核验调用者时把这次调用的 A2A `contextId` 作为 `conversationId` 交给 RDC（`invocations:check`），专家侧的核验记录和 Gateway 的记录在 `authz_audit` 里是同一个 `conversation_id`（9.7）。
 
 ## 3. 流事件（专家 → 调用方，A2A SSE）
 
