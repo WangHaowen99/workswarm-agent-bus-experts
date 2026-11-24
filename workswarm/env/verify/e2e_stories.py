@@ -467,8 +467,13 @@ async def steps_story(run: Run, goal: str) -> None:
         return
     await page.wait_for_timeout(2500)
     await run.shot("graph-proposed")
+    plan = None
+    for _ in range(20):  # the graph's plan id is set once its first view has loaded
+        plan = await plan_of_card(page)
+        if plan:
+            break
+        await page.wait_for_timeout(500)
     await run.shot_card("graph-card")
-    plan = await plan_of_card(page)
     if plan and plan.get("selection_id"):
         rec = api("GET", f"/selections/{plan['selection_id']}")
         steps = [{k: st.get(k) for k in ("key", "title", "capability", "depends_on", "duty")} for st in rec["steps"]]
@@ -489,7 +494,7 @@ async def steps_story(run: Run, goal: str) -> None:
     await allow_if_asked(run, "confirm-approval")
     await page.wait_for_timeout(1500)
     await run.shot("graph-confirmed", f"plan={(await plan_of_card(page) or {}).get('state')}")
-    if await run.wait(f"{MEMBERS} > 1", 240, 0.2):
+    if await run.wait(f"{MEMBERS} >= 1", 240, 0.2):  # a one-step graph has one member
         await page.wait_for_timeout(600)
         await run.shot("members-fly-in")
     await follow_steps(run, 1800)
