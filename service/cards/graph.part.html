@@ -543,6 +543,9 @@ window.EBGraph = (() => {
     if (steps) G.root.style.setProperty('--lbw', `${Math.min(80, Math.max(34, 8 + 12 * Math.max(...v.rows.map((r) => [...(r.label || '')].length))))}px`);
     G.el.rows.innerHTML = rowsHtml();
     renderFooter();
+    // lay the new rows out before anything can paint them: a frame painted between innerHTML and the deferred
+    // pass shows every node centred under the old edges, and the graph flashes on each update
+    fitRows(); stagger(); drawEdges();
     requestAnimationFrame(() => { fitRows(); stagger(); drawEdges(); if (joining()) anchors(); });
     if (v.selection_id && !G.rec && !G.recAsked && nodes().some((n) => n.state === 'unfilled')) {
       G.recAsked = true;
