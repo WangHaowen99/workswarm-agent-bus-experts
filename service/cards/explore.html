@@ -73,7 +73,7 @@
   .gc .nm .nt { position: relative; }
   .gc .strike { position: absolute; left: 2px; right: 2px; top: 52%; height: 1px; background: #a1a1aa; transform-origin: 0 50%; transform: scaleX(0); }
   .gc .ev { position: relative; width: 100%; height: 36px; flex-shrink: 0; }
-  .gc .ev > span { position: absolute; left: 50%; top: 1px; opacity: 0; transform: translateX(-50%); white-space: nowrap; }
+  .gc .ev > span { position: absolute; left: 50%; top: 1px; opacity: 0; transform: translateX(-50%); white-space: nowrap; max-width: calc(100% - 8px); overflow: hidden; text-overflow: ellipsis; }
   .gc .ev > .l2 { top: 20px; }
   .gt { display: flex; gap: 5px; padding-top: 4px; }
   .gt i { width: 8px; height: 8px; border-radius: 50%; border: 1.3px solid #d4d4d8; position: relative; }
@@ -85,8 +85,9 @@
   .gc .pl.old { background: #f1f1f3; color: #8a8a8a; }
   .gc .own { font-size: 10px; color: #a1a1aa; line-height: 16px; }
   .disc.steps .slots { margin-left: auto; margin-right: auto; }
-  .disc.steps .slot { height: 78px; padding-bottom: 6px; }
-  .disc.steps .slot .lb { max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
+  .disc.steps .slot { height: 86px; padding-bottom: 6px; }
+  .disc.steps .slot .lb { max-width: 100%; padding: 0 4px; white-space: normal; text-align: center; line-height: 15px; text-wrap: balance;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .slot .cap { font-size: 9.5px; color: #a1a1aa; position: relative; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; line-height: 13px; }
 </style>
 </head>
@@ -177,7 +178,9 @@ function ensureSlots(stations) {
 }
 
 function ingest(view) {
-  if (S.on || (Array.isArray(view.steps) && view.steps.length)) { ingestSteps(view); return; }
+  // a steps view (§9) may list its steps a moment after the run starts: wait for them, never take the station path
+  if (Array.isArray(view.steps) && !view.steps.length && !S.on && view.state === 'running') return;
+  if (S.on || Array.isArray(view.steps)) { ingestSteps(view); return; }
   const t = now();
   M.view = view;
   ensureSlots(view.stations || []);
@@ -258,9 +261,15 @@ const evTags = (e) => {
   const a = e?.acceptance, r = e?.runs;
   return [a ? `验收 ${Math.round(a.score)}` : '', r?.check_pass != null ? `核验 ${pct(r.check_pass)}` : r?.calls ? `成功 ${pct(r.ok / r.calls)}` : ''];
 };
-// the capability under the step title: its name when the view carries one, else the catalog id; hidden when it repeats the title
+// the capability under the step title: its name (the id is in the tooltip); hidden when it repeats the title
 const capLabel = (st) => { const c = st.capability_name || st.capability || ''; return c && c !== st.title ? c : ''; };
-const SETTLED = new Set(['chosen', 'rejected', 'superseded', 'ineligible']);
+const slotTip = (st) => [...new Set([st.title, st.capability_name, st.capability, st.unfilled].filter(Boolean))].join(' · ');
+// the service lists a candidate as "ineligible" (gates already filled in) until the step is ranked:
+// a decision counts only once the step is settled; a failed gate counts at once
+const settled = (st) => ['ranked', 'done', 'empty'].includes(st.state) || !!st.chosen || !!st.unfilled;
+const fails = (v, st) => !!gateMiss(v.gates) || (v.decision === 'ineligible' && settled(st));
+// the one short word a failed candidate shows; its full reason is the cell's tooltip
+const failWord = (v, st) => gateMiss(v.gates)?.[2] || (v.gates?.granted === 'unknown' ? '未开通' : st.kind === 'data' ? '非指定' : '未通过');
 const S = { on: false, keys: '', steps: new Map(), cells: [], byId: new Map(), cursor: 0, fast: false, seq: 0, cam: [],
   vr: 1, cols: 5, ch: 100, gap: 8, cw: 90, gw: 0, noteOn: false, note: null, noteT: 0 };
 
@@ -324,7 +333,7 @@ function ensureStepSlots(steps) {
     d.className = 'slot';
     const cap = capLabel(st);
     d.innerHTML = `<div class="bd"></div><div class="bs"></div><div class="avs"></div><span class="lb">${esc(st.title)}</span>${cap ? `<span class="cap">${esc(cap)}</span>` : ''}`;
-    d.title = [st.title, cap, st.unfilled].filter(Boolean).join(' · ');
+    d.title = slotTip(st);
     $('slots').appendChild(d);
     s.slot = d; s.bs = d.querySelector('.bs');
     for (const c of s.cells) if (c.slotImg) { c.slotImg = null; landImg(c); }
@@ -358,14 +367,14 @@ function fillCell(c, st) {
   c.ver.style.display = v.version && (st.candidates || []).filter((x) => (x.family || x.agent_id) === fam).length > 1 ? 'block' : 'none';
   const [a, b] = evTags(v.evidence);
   c.e1.textContent = a; c.e2.textContent = b;
-  const miss = gateMiss(v.gates);
-  c.no.textContent = miss ? miss[2] : v.reason || '未通过';
+  c.no.textContent = failWord(v, st);
   c.dots.forEach((d, k) => { const g = v.gates?.[GATES[k][0]]; d.className = g === false ? 'x' : g === 'unknown' ? 'u' : ''; });
   c.gt.title = v.gates ? GATES.map(([k, yes, no]) => (v.gates[k] === false ? no : v.gates[k] === 'unknown' ? `${yes}（未核验）` : yes)).join(' · ') : '';
   c.dot.classList.toggle('off', v.gates?.online === false);
   const owner = st.owner || v.owner || '';
   c.own.textContent = owner;
-  c.el.title = st.kind === 'data' ? owner || v.reason || '' : '';
+  c.pin.style.display = st.kind === 'data' && st.family && fam !== st.family ? 'none' : '';
+  c.el.title = v.reason || owner;
 }
 function landImg(c) {
   const img = document.createElement('img');
@@ -413,25 +422,25 @@ function ingestSteps(view) {
       fillCell(c, st);
       if (st.kind === 'data') {
         if (c.tPin == null) c.tPin = c.tAppear + 0.3 * k;
-        if (v.decision === 'ineligible' && c.tFail == null) c.tFail = stampS(c.tPin + 0.3 * k, 0.3);
+        if (fails(v, st) && c.tFail == null) c.tFail = stampS(c.tPin + 0.3 * k, 0.3);
         continue;
       }
       if (v.gates && c.tGate == null) { c.tGate = stampS(c.tAppear + 0.35 * k, 0.3); camAt(c, c.tGate); }
       if (c.tGate == null) continue;
-      const miss = v.decision === 'ineligible' || gateMiss(v.gates);
+      const miss = fails(v, st);
       if (miss && c.tFail == null) c.tFail = c.tGate + 0.5;
       if (!miss && v.evidence && c.tEv == null) { c.tEv = stampS(c.tGate + 0.55 * k, 0.4); camAt(c, c.tEv); }
     }
     if (st.kind !== 'data' && s.tRank == null && s.cells.length) {
       const live = s.cells.filter((c) => c.tFail == null);
-      if (live.length && live.every((c) => c.tEv != null && (c.v.rank != null || SETTLED.has(c.v.decision)))) {
+      if (live.length && settled(st) && live.every((c) => c.tEv != null)) {
         s.tRank = stampS(Math.max(...live.map((c) => c.tEv)) + 0.45 * k, 0.4);
         place(s.tRank);
         camAt(live.find((c) => c.v.decision === 'chosen') || live[0], s.tRank);
       }
     }
     for (const c of s.cells) {
-      if (c.v.decision !== 'chosen' || c.tm != null) continue;
+      if (c.v.decision !== 'chosen' || !settled(st) || c.tm != null) continue;
       const after = st.kind === 'data' ? c.tPin + 0.35 * k : s.tRank != null ? s.tRank + 0.55 * k : null;
       if (after == null) continue;
       c.tm = stampS(after, 0.28);
@@ -440,7 +449,7 @@ function ingestSteps(view) {
     }
     if (s.tEmpty == null && (st.unfilled || st.state === 'empty') && !s.cells.some((c) => c.tm != null)) {
       s.tEmpty = stampS(Math.max(0, ...s.cells.map((c) => (c.tFail ?? c.tAppear) + 0.3)), 0.2);
-      s.slot.title = [st.title, capLabel(st), st.unfilled].filter(Boolean).join(' · ');
+      s.slot.title = slotTip(st);
     }
   });
   for (const s of S.steps.values()) {
@@ -459,7 +468,10 @@ function ingestSteps(view) {
 // the reason line: the newest ranked step, in the model's words unless the rule overruled it
 function stepWhy(s) {
   const st = s.v, ch = (st.candidates || []).find((c) => c.decision === 'chosen');
-  if (!ch && st.unfilled) return `<b>${esc(st.title)}</b> ${esc(st.unfilled)}`;
+  if (!ch && st.unfilled) {
+    const out = (st.candidates || []).filter((c) => fails(c, st)).map((c) => `${c.display_name || c.agent_id}${failWord(c, st)}`);
+    return `<b>${esc(st.title)}</b> ${esc(out.length ? out.join('、') : '没有候选')}`;
+  }
   const why = ch && (st.model_overruled ? ch.reason : st.model_reason || ch.reason);
   return why ? `<b>${esc(ch.display_name)}</b> ${esc(why)}` : '';
 }
@@ -527,11 +539,13 @@ function renderSteps(t, rel) {
     const at = s.tRank ?? s.tEmpty;
     if (at != null && t >= at + 0.3 && at > bestAt && stepWhy(s)) { best = s; bestAt = at; }
   }
-  if (best !== S.note) {
+  const html = best ? stepWhy(best) : '';
+  if (best !== S.note || html !== S.noteHtml) {
+    if (best !== S.note) S.noteT = t;
     S.note = best;
-    S.noteT = t;
-    $('note').innerHTML = best ? `<span class="why">${stepWhy(best)}</span>` : '';
-    $('note').title = $('note').textContent;
+    S.noteHtml = html;
+    $('note').innerHTML = html ? `<span class="why">${html}</span>` : '';
+    $('note').title = best?.v.unfilled || $('note').textContent;
   }
   $('note').style.opacity = best ? eo(P(t, S.noteT, S.noteT + 0.3)) : 0;
 }
@@ -614,7 +628,9 @@ function render(t) {
   set($('ping'), scanning ? 0.8 * (1 - ping) : 0, `scale(${0.4 + ping})`);
   // discover.html: two passes of 1.5 s from -90 px to the far edge (576 px on a 514 px card)
   const sp = (t - M.sweep0) / 1.5, pass = sp - Math.floor(sp);
-  const sweepOn = t > M.sweep0 && (M.sweepEnd === null || t < M.sweepEnd);
+  // steps mode has no sweep: its grid starts empty, so a band over it reads as misplaced; the beacon and the
+  // highlighted step slot say it is still searching
+  const sweepOn = !!M.view && !S.on && t > M.sweep0 && (M.sweepEnd === null || t < M.sweepEnd);
   set($('scan'), sweepOn ? Math.sin(Math.PI * pass) : 0, `translateX(${-90 + pass * (disc.clientWidth + 64)}px)`);
   const d = disc.getBoundingClientRect();
   const rel = (el) => { const r = el.getBoundingClientRect(); return { x: r.left - d.left - disc.clientLeft, y: r.top - d.top - disc.clientTop, w: r.width }; };

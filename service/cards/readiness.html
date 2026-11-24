@@ -43,7 +43,9 @@
   .sbtn.pri { background: #18181b; border-color: #18181b; color: #fff; }
   .sbtn:disabled { opacity: .5; cursor: default; }
   /* steps mode (contracts §9): rows are the saved steps; each member walks the three gates again */
-  .ready.steps .row .lb { width: var(--lbw, 30px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ready.steps .row .lb { width: var(--lbw, 30px); line-height: 14px; text-wrap: balance; word-break: break-all;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .sub .t1, .sub .t2 { right: 0; overflow: hidden; text-overflow: ellipsis; }
   .row .rs .gt { position: absolute; left: 0; right: auto; top: 5px; display: flex; gap: 5px; opacity: 0; }
   .row .gt i { width: 8px; height: 8px; border-radius: 50%; border: 1.3px solid #d4d4d8; position: relative; }
   .row .gt i b { position: absolute; inset: -1.3px; border-radius: 50%; background: #22a06b; opacity: 0; }
@@ -171,7 +173,7 @@ function ingest(view) {
   const steps = !!view.steps?.length;
   if (steps && !$('ready').classList.contains('steps')) {
     $('ready').classList.add('steps');
-    $('ready').style.setProperty('--lbw', `${Math.min(84, Math.max(30, 8 + 12 * Math.max(...stations.map((s) => [...s.station].length))))}px`);
+    $('ready').style.setProperty('--lbw', `${Math.min(80, Math.max(30, 8 + 12 * Math.max(...stations.map((s) => [...s.station].length))))}px`);
   }
   if (M.rows.length !== stations.length || M.rows.some((r, i) => r.station !== stations[i].station)) buildRows(stations);
   stations.forEach((s, i) => {
@@ -221,10 +223,11 @@ function ingest(view) {
       const why = sc != null ? `验收 ${Math.round(sc)}` : rep.reason && rep.reason.length <= 10 ? rep.reason : ((rep.reason || '').match(/试答 \d+ 分/) || [''])[0];
       r.sub.querySelector('.t2').innerHTML = `找到 <b>${esc(rep.display_name)}</b>${rep.machine ? ' · ' + esc(rep.machine) : ''}${why ? ' · ' + esc(why) : ''}`;
     }
-    const miss = gateMiss(r.gates);
-    r.el.querySelector('.offr').textContent = miss ? miss[2] : '离线';
+    const miss = gateMiss(r.gates), own = steps && candOf(stepFor(view, i, r.station), r.members[0]?.agent_id);
+    r.el.querySelector('.offr').textContent = miss ? miss[2] : own?.decision === 'superseded' ? '旧版本' : own?.decision === 'rejected' ? '落选' : '离线';
     const off = r.members.find((m) => m.v.status === 'offline');
-    r.sub.querySelector('.t1').textContent = off && (view.state === 'done' || view.state === 'applied') ? (off.v.detail || '没有可顶替的在线专家') : 'Loop Forest 探索替代…';
+    r.sub.querySelector('.t1').textContent = off && (view.state === 'done' || view.state === 'applied') ? (off.v.detail || '没有可顶替的在线专家') : steps ? '按规则重选…' : 'Loop Forest 探索替代…';
+    r.sub.querySelector('.t1').title = off?.v.detail || '';
   });
   if (view.state === 'applied' && view.applied) M.applied = view.applied;
   if ((view.state === 'done' || view.state === 'applied') && M.tDone === null) {
@@ -240,7 +243,8 @@ function renderNote() {
     if (m.v.status === 'offline') offs.push(m);
   }
   if (!reps.length && !offs.length) { n.innerHTML = ''; return; }
-  const what = reps.map((m) => `已用${esc(m.v.replacement.display_name)}替换离线的${esc(m.v.display_name)}`).concat(
+  const steps = !!M.view?.steps?.length;
+  const what = reps.map((m) => `已用${esc(m.v.replacement.display_name)}替换${steps ? '' : '离线的'}${esc(m.v.display_name)}`).concat(
     offs.map((m) => `${esc(m.v.display_name)}离线`)).join('；');
   const done = M.applied === 'once' ? '✓ 仅本次' : M.applied === 'update' ? '✓ 已更新专家团' : '';
   n.innerHTML = `<span>${what}</span><span class="sp3"></span>` + (!reps.length ? '' : done ? `<span class="ok2">${done}</span>`
