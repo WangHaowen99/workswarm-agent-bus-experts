@@ -3,7 +3,8 @@
 #
 #   1. the `agentbus` member provider wheel as a custom agent, enabled for the team
 #      (modes.team.jiuwen_team.external_cli_agents);
-#   2. the expert-bus MCP server (service /mcp) for team leaders (config.yaml mcp.servers);
+#   2. the expert-bus MCP server for team leaders (config.yaml mcp.servers): the local identity
+#      proxy (mcp_auth_proxy.py, started by start.sh) in front of the service's /mcp;
 #   3. team settings the stories rely on: scheduled dispatch (the leader assigns the
 #      six station tasks, the scheduler starts them) and direct tool exposure
 #      (progressive_tool_enabled: false, so the leader sees the MCP tools without tool_search);

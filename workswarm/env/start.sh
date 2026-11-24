@@ -6,6 +6,7 @@
 #
 # Data lives in $SWARM_HOME (.local/workswarm-home), the model
 # comes from ~/.config/expert-bus/models.env, openjiuwen runs from $CORE_SRC.
+# The MCP identity proxy (mcp_auth_proxy.py, :$MCP_PROXY_PORT) starts first.
 set -euo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
@@ -15,6 +16,7 @@ if [ "${1:-}" = "--rebuild" ]; then
 fi
 
 if pid="$(swarm_pid)"; then
+  ensure_mcp_proxy
   echo "WorkSwarm is already running (pid $pid): http://127.0.0.1:$SWARM_FRONTEND_PORT/"
   exit 0
 fi
@@ -50,6 +52,8 @@ if [ "$REBUILD" = 1 ] || [ ! -f "$FRONTEND_DIR/dist/index.html" ]; then
 fi
 
 mkdir -p "$RUN_DIR"
+# Up before WorkSwarm: its expert-bus MCP server URL (install.sh) is the proxy.
+ensure_mcp_proxy
 export JIUWENSWARM_DATA_DIR="$SWARM_HOME"
 export JIUWENSWARM_WEB_PORT="$SWARM_WEB_PORT"
 export JIUWENSWARM_GATEWAY_PORT="$SWARM_GATEWAY_PORT"

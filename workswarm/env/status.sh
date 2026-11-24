@@ -16,6 +16,12 @@ for port in $SWARM_PORTS; do
     echo "  :$port free"
   fi
 done
+if pid="$(mcp_proxy_pid)"; then
+  echo "  mcp proxy :$MCP_PROXY_PORT -> $EXPERT_BUS_MCP_UPSTREAM (pid $pid)"
+else
+  echo "  mcp proxy stopped"
+fi
+echo "  login  ${AGENTBUS_USER_LOGIN:-none}"
 if [ -x "$SWARM_PY" ]; then
   echo "  openjiuwen $("$SWARM_PY" -c 'import openjiuwen, os; print(os.path.dirname(os.path.dirname(openjiuwen.__file__)))')"
 fi
