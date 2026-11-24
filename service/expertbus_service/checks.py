@@ -125,7 +125,7 @@ class CheckService:
         if isinstance(team.get("steps"), list) and team["steps"]:
             members = []
             for st in team["steps"]:
-                m = st.get("member") if isinstance(st.get("member"), dict) else {}
+                m = st.get("chosen") if isinstance(st.get("chosen"), dict) else {}
                 members.append(MemberCheck(str(st.get("title") or st.get("key") or ""), str(m.get("agent_id") or ""),
                                            m.get("display_name") or m.get("agent_id") or "", m.get("avatar") or "",
                                            m.get("reason") or "", step=str(st.get("key") or "")))
@@ -179,7 +179,9 @@ class CheckService:
         if error:
             sel.record["notes"].append(error)
         check.selection = sel
-        saved = {st.get("key"): (st.get("member") or {}) for st in check.steps or []}
+        # the card digests saved with the team (its station-shaped member list) tell a moved card ("changed")
+        saved = {m.get("agent_id"): m.get("card_digest") or "" for st in team.get("stations") or []
+                 for m in st.get("members") or []}
         reg = self.registry
         try:
             for s in steps:
@@ -193,7 +195,7 @@ class CheckService:
                 if ch is None:
                     m.status, m.detail = "offline", rec.get("unfilled") or "没有候选过三关"
                 elif ch["agent_id"] == m.agent_id:
-                    digest = (saved.get(s.key) or {}).get("card_digest") or ""
+                    digest = saved.get(m.agent_id) or ""
                     now = reg.agents[m.agent_id].digest if m.agent_id in reg.agents else ""
                     m.status = "changed" if digest and now and digest != now else "ready"
                     m.detail = "能力卡片和保存时不一致" if m.status == "changed" else "按规则仍选它"
@@ -319,33 +321,32 @@ class CheckService:
         return {"ok": True, "mode": mode, "team_id": check.team_id, "roster": check.roster}
 
     def _update_steps(self, team: dict[str, Any], check: Check) -> None:
-        """Write the check's outcome into a step team: replacements become the step's member."""
+        """Write the check's outcome into a step team: each step's ``chosen`` is who the rules picked now."""
         by_step = {m.step: m for m in check.members}
+        picked = {st["key"]: st.get("chosen") for st in (check.selection.record_steps() if check.selection else [])}
         for st in team.get("steps") or []:
             m = by_step.get(st.get("key"))
-            if m is None:
+            if m is None or st.get("key") not in picked:
                 continue
             if m.status == "replaced" and m.replacement:
-                r = m.replacement
-                st["member"] = {"agent_id": r["agent_id"], "family": r.get("family") or r["agent_id"],
-                                "version": r.get("version") or "", "display_name": r["display_name"],
-                                "avatar": r["avatar"], "reason": r["reason"],
-                                "card_digest": self.registry.profile(r["agent_id"]).digest}
-            elif m.status == "changed" and isinstance(st.get("member"), dict):
-                st["member"]["card_digest"] = self.registry.profile(m.agent_id).digest
-        team["stations"] = step_stations(team["steps"])
+                ch = picked[st["key"]] or {}
+                st["chosen"] = {k: ch.get(k) for k in ("agent_id", "family", "version", "display_name", "avatar")}
+        reasons = {r["step"]: r.get("reason") or "" for r in check.roster or []}
+        team["stations"] = step_stations(team["steps"], reasons, self.registry)
 
 
-def step_stations(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def step_stations(steps: list[dict[str, Any]], reasons: dict[str, str], registry: Registry) -> list[dict[str, Any]]:
     """The station-shaped member list of a step team (one entry per step title), for the views that read it."""
     out: list[dict[str, Any]] = []
     for st in steps:
-        m = st.get("member")
-        if not isinstance(m, dict) or not m.get("agent_id"):
+        ch = st.get("chosen")
+        if not isinstance(ch, dict) or not ch.get("agent_id"):
             continue
         entry = next((x for x in out if x["station"] == st.get("title")), None)
         if entry is None:
             entry = {"station": st.get("title"), "members": []}
             out.append(entry)
-        entry["members"].append({k: m.get(k) for k in ("agent_id", "display_name", "avatar", "reason", "card_digest")})
+        entry["members"].append({"agent_id": ch["agent_id"], "display_name": ch.get("display_name"),
+                                 "avatar": ch.get("avatar"), "reason": reasons.get(str(st.get("key")), ""),
+                                 "card_digest": registry.profile(ch["agent_id"]).digest})
     return out

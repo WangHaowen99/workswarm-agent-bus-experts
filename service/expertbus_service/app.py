@@ -57,20 +57,30 @@ class Services:
         if run is not None:
             if run.state != "done" or not run.roster:
                 raise PlanError(f"exploration {source_id} is {run.state}")
-            return self.plans.propose("explore", source_id, run.goal, run.roster)
+            return self.plans.propose("explore", source_id, run.goal, run.roster, **self.step_args(run.view()))
         check = self.checks.checks.get(source_id)
         if check is not None:
             if check.state == "running" or not check.roster:
                 raise PlanError(f"readiness check {source_id} is {check.state}")
             team = self.teams.get(check.team_id) or {}
             return self.plans.propose("check", source_id, check.goal or str(team.get("description") or ""),
-                                      check.roster, team_id=check.team_id)
+                                      check.roster, team_id=check.team_id, **self.step_args(check.view()))
         raise PlanError(f"unknown exploration or check {source_id}", 404)
+
+    @staticmethod
+    def step_args(view: dict[str, Any]) -> dict[str, Any]:
+        """A step run's graph is built from its steps (§9.6); the six-station flow passes nothing new."""
+        if not view.get("steps"):
+            return {}
+        return {"steps": view.get("steps"), "selection_id": view.get("selection_id")}
 
     def team_view(self, team: dict[str, Any]) -> dict[str, Any]:
         """A saved team plus the graph its roster gets (saving the roster saves the graph)."""
         roster = [{"station": st["station"], **m} for st in team.get("stations") or [] for m in st.get("members") or []]
-        return {**team, "graph": self.plans.preview(roster, str(team.get("description") or ""))}
+        desc = str(team.get("description") or "")
+        if team.get("steps"):
+            return {**team, "graph": self.plans.preview(roster, desc, steps=team.get("steps"))}
+        return {**team, "graph": self.plans.preview(roster, desc)}
 
     def save_team(self, run_id: str, name: str, description: str = "") -> dict[str, Any]:
         run = self.explore.runs[run_id]
@@ -91,27 +101,11 @@ class Services:
         stations.sort(key=lambda s: STATIONS.index(s["station"]) if s["station"] in STATIONS else 99)
         extra: dict[str, Any] = {}
         if run.steps is not None:  # §9.6: a step team keeps its steps; check_team re-selects them step by step
-            extra["steps"] = self.saved_steps(run)
+            extra["steps"] = run.view().get("steps")
         team = self.teams.create(name.strip(), description or run.goal, stations, run_id=run_id, explorer=run.explorer,
                                  **extra)
         self.bus.publish("team.saved", {"team": team})
         return team
-
-    def saved_steps(self, run: Any) -> list[dict[str, Any]]:
-        """The steps of a finished step run with the member each step got (None when it stayed unfilled)."""
-        roster = {r["step"]: r for r in run.roster or [] if r.get("step")}
-        out = []
-        for st in run.steps or []:
-            r = roster.get(st["key"])
-            member = None
-            if r is not None:
-                member = {"agent_id": r["agent_id"], "family": r.get("family") or r["agent_id"],
-                          "version": r.get("version") or "", "display_name": r.get("display_name") or "",
-                          "avatar": r.get("avatar") or "", "reason": r.get("reason") or "",
-                          "card_digest": self.registry.profile(r["agent_id"]).digest}
-            out.append({**{k: st.get(k) for k in ("key", "title", "capability", "depends_on", "duty")},
-                        "member": member})
-        return out
 
     async def initiator_from(self, authorization: str | None) -> tuple[Initiator | None, str | None]:
         """``Authorization: Bearer <initiator token>`` of an HTTP request → (verified initiator, token)."""

@@ -277,9 +277,9 @@ async def test_step_team_check_reselects_each_step(services, rdc, events):
     await services.registry.poll_once()
     run = await services.explore.wait((await services.explore.start("年报", steps=STEPS)).run_id, timeout=10)
     team = services.save_team(run.run_id, "步骤团")
-    assert [st["member"]["agent_id"] for st in team["steps"]] == [
+    assert [st["chosen"]["agent_id"] for st in team["steps"]] == [
         "material", "finance-analyst", "risk-analyst", "writer", "numeric-checker-v2"]
-    assert team["steps"][4]["member"]["family"] == "numeric-checker"
+    assert team["steps"][4]["chosen"]["family"] == "numeric-checker"
     assert {s["station"] for s in team["stations"]} == {"查经营指标", "财务分析", "风险分析", "写报告", "数值核验"}
     rdc.drop("i-numeric-checker-v2-1")
     await services.registry.poll_once()
@@ -300,7 +300,7 @@ async def test_step_team_check_reselects_each_step(services, rdc, events):
     assert replaced[0]["step"] == "num" and replaced[0]["replacement"]["agent_id"] == "numeric-checker"
     services.checks.apply(check.check_id, "update")
     stored = services.teams.get(team["id"])
-    assert stored["steps"][4]["member"]["agent_id"] == "numeric-checker"
+    assert stored["steps"][4]["chosen"]["agent_id"] == "numeric-checker"
     assert next(s for s in stored["stations"] if s["station"] == "数值核验")["members"][0]["agent_id"] == "numeric-checker"
 
 
@@ -354,3 +354,40 @@ async def test_acceptance_scores_every_declared_capability(services, rdc, gatewa
     fin = step(run, "fin")
     assert fin["chosen"]["agent_id"] == "finance-analyst"
     assert next(c for c in fin["candidates"] if c["agent_id"] == "all-rounder")["gates"]["released"] is False
+
+
+class RecordingPlans:
+    """Stands in for runs.Plans to see what the service hands the graph builder."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, tuple, dict]] = []
+
+    def propose(self, *args, **kwargs):
+        self.calls.append(("propose", args, kwargs))
+        return {"plan_id": "gfake01"}
+
+    def preview(self, *args, **kwargs):
+        self.calls.append(("preview", args, kwargs))
+        return {"rows": []}
+
+
+async def test_graph_gets_the_steps_of_a_step_run_and_of_its_check(services, rdc):
+    seed(rdc, services)
+    await services.registry.poll_once()
+    run = await services.explore.wait((await services.explore.start("年报", steps=STEPS[:2])).run_id, timeout=5)
+    team = services.save_team(run.run_id, "两步团")
+    assert [st["chosen"]["agent_id"] for st in team["steps"]] == ["material", "finance-analyst"]
+    assert {s["station"] for s in team["stations"]} == {"查经营指标", "财务分析"}
+    check = await services.checks.wait(services.checks.start(team, "再来").check_id, timeout=5)
+    old = await services.explore.wait((await services.explore.start("年报", stations=["查数"])).run_id, timeout=5)
+    services.plans = fake = RecordingPlans()
+    services.plan_for(run.run_id)
+    services.plan_for(check.check_id)
+    services.plan_for(old.run_id)
+    services.team_view(team)
+    (_, a1, k1), (_, a2, k2), (_, a3, k3), (_, a4, k4) = fake.calls
+    assert k1["selection_id"] == run.run_id and [s["key"] for s in k1["steps"]] == ["data", "fin"]
+    assert k1["steps"][1]["chosen"]["agent_id"] == "finance-analyst"
+    assert k2["selection_id"] == check.check_id and k2["team_id"] == team["id"] and len(k2["steps"]) == 2
+    assert k3 == {}  # the six-station flow: the old call
+    assert k4["steps"] == team["steps"]
