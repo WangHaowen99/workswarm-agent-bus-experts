@@ -8,6 +8,7 @@
 #   3. team settings the stories rely on: scheduled dispatch (the leader assigns the
 #      six station tasks, the scheduler starts them) and direct tool exposure
 #      (progressive_tool_enabled: false, so the leader sees the MCP tools without tool_search);
+#      no model setup guide (the model is set from models.env, and the guide covers the page);
 #   4. the application plugin (在线专家 page, 专家管理 tab, presence, native 专家团 sync)
 #      linked into <data>/domain/application_plugins;
 #   5. the team-leader skill `expert-team` into <data>/agent/workspace/skills (the playbook,
@@ -45,6 +46,8 @@ SERVER = {"name": "expert_bus", "enabled": True, "transport": "streamable-http",
 
 def mutate(data):
     data["progressive_tool_enabled"] = False
+    # the model comes from models.env (start.sh): no first-run model setup guide over the page
+    data.setdefault("setup_guide", {})["enabled"] = False
     mcp = data.setdefault("mcp", {})
     servers = [s for s in (mcp.get("servers") or []) if not (isinstance(s, dict) and s.get("name") == SERVER["name"])]
     servers.append(dict(SERVER))
