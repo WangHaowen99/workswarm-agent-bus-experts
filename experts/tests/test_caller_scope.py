@@ -112,6 +112,8 @@ def test_same_question_gives_each_caller_only_their_scope():
     assert branch["result"]["rows"] == 12 and set(mine["result"]["customers"]) < set(branch["result"]["customers"])
     assert "王敏 · 客户经理（本人管户）" in mine["text"] and "李强 · 风险经理（全分行）" in branch["text"]
     assert "G 公司" not in mine["text"]                     # another manager's customer never appears
+    report = final(run_customer(q, Caller("u-cj", "chenjing", ("annual-report",))))
+    assert report["result"]["rows"] == 12 and "陈静 · 年报编制（全分行（年报统计））" in report["text"]
 
 
 def test_named_customer_outside_the_scope_is_not_revealed():

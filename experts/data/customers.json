@@ -7,7 +7,8 @@
     "zhaolei": {"name": "赵磊", "title": "客户经理", "sub_branch": "河西支行"},
     "sunli": {"name": "孙丽", "title": "客户经理", "sub_branch": "江北支行"},
     "liqiang": {"name": "李强", "title": "风险经理", "sub_branch": ""},
-    "intern": {"name": "实习生", "title": "实习生", "sub_branch": "城南支行"}
+    "intern": {"name": "实习生", "title": "实习生", "sub_branch": "城南支行"},
+    "chenjing": {"name": "陈静", "title": "年报编制", "sub_branch": ""}
   },
   "scopes": {
     "risk-manager": {"scope": "branch", "label": "全分行"},
