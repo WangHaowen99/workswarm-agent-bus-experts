@@ -304,13 +304,22 @@ def cmd_users(_: argparse.Namespace) -> None:
                 "name": name, "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
                 "config": {**cfg, "access.token.claim": "true", "id.token.claim": "false",
                            "introspection.token.claim": "true"}})
+    # A demo person has one name (王敏), not a first and a last one. Keycloak's default profile requires a last
+    # name, and a placeholder would end up in the token's name claim ("王敏 -"), which is what people are shown.
+    profile = kc("GET", "/users/profile")
+    last = next((a for a in profile.get("attributes") or [] if a.get("name") == "lastName"), None)
+    if last is not None and last.get("required"):
+        last.pop("required")
+        kc("PUT", "/users/profile", profile)
     for u in spec["users"]:
         name = u["username"]
         got = kc("GET", "/users", username=name, exact="true")
         if not got:
             kc("POST", "/users", {"username": name, "enabled": True, "emailVerified": True, "firstName": u["name"],
-                                  "lastName": "-", "email": f"{name}@example.com", "requiredActions": []})
+                                  "lastName": "", "email": f"{name}@example.com", "requiredActions": []})
             got = kc("GET", "/users", username=name, exact="true")
+        elif (got[0].get("firstName") or "", got[0].get("lastName") or "") != (u["name"], ""):
+            kc("PUT", f"/users/{got[0]['id']}", {**got[0], "firstName": u["name"], "lastName": ""})
         entry = stored.setdefault(name, {})
         entry["id"] = got[0]["id"]
         entry.setdefault("password", secrets.token_urlsafe(18))
@@ -471,7 +480,9 @@ def render_audit(rows: list[dict], people: dict[str, str], role_names: dict[str,
 def render_selection(plan: dict, selection: dict, role_names: dict[str, str]) -> str:
     """The selection record behind a graph (contracts §9.5): per step, candidates by rank and who was locked in."""
     initiator = selection.get("initiator") or {}
-    who = (f"{initiator.get('username') or initiator.get('user_id', '')}"
+    login = initiator.get("username") or initiator.get("user_id", "")
+    name = initiator.get("display_name") or ""
+    who = (f"{name + ' ' if name and name != login else ''}{login}"
            f"（{'、'.join(role_names.get(x, x) for x in initiator.get('roles') or []) or '无角色'}）"
            if initiator else "未知（没有发起人身份）")
     head = [f"编排图 {plan.get('plan_id', '')}  选人记录 {selection.get('selection_id', '')}"
@@ -481,7 +492,8 @@ def render_selection(plan: dict, selection: dict, role_names: dict[str, str]) ->
     rows = []
     for step in selection.get("steps") or []:
         label = f"{step.get('key', '')} {step.get('title', '')}".strip()
-        cap = f"{step.get('capability', '')}（{'取数' if step.get('kind') == 'data' else '加工'}）"
+        kind = "取数" if step.get("kind") == "data" else "核验" if step.get("check") else "加工"
+        cap = f"{step.get('capability', '')}（{kind}）"
         cands = sorted(step.get("candidates") or [], key=lambda c: (c.get("rank") is None, c.get("rank") or 0))
         if not cands:
             rows.append([label, cap, "—", "—", "", "", "", "", "", f"空缺：{step.get('unfilled') or '没有候选'}"])
@@ -498,8 +510,10 @@ def render_selection(plan: dict, selection: dict, role_names: dict[str, str]) ->
             rows.append(["", "", "", "", "", "", "", "", "", f"空缺：{step['unfilled']}"])
         if step.get("model_overruled"):
             rows.append(["", "", "", "", "", "", "", "", "", "模型的选择与规则不同，按规则"])
-    locked = [f"{n.get('step') or n.get('id')} → {n.get('agent_id')} {n.get('version', '')}".rstrip()
-              for r in plan.get("rows") or [] for n in r.get("nodes") or [] if n.get("version")]
+    # one entry per step: the revision / re-check rows repeat their step's expert and version
+    locked = list(dict.fromkeys(f"{n.get('step') or n.get('id')} → {n.get('agent_id')} {n.get('version', '')}".rstrip()
+                                for r in plan.get("rows") or [] if not r.get("cond")
+                                for n in r.get("nodes") or [] if n.get("version")))
     out = "\n".join(head) + "\n\n" + table(
         ["步骤", "能力", "名次", "候选", "版本", "开通", "发布", "在线", "验收", "结论"], rows)
     if locked:

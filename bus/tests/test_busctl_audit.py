@@ -72,7 +72,7 @@ SELECTION = {
                          "gates": {"granted": True, "released": True, "online": True},
                          "evidence": {"acceptance": {"score": 60}}}],
          "chosen": {"agent_id": "credit-records", "version": "1.0.0"}, "unfilled": None},
-        {"key": "check", "title": "数值核验", "capability": "check.numeric@1", "kind": "process",
+        {"key": "check", "title": "数值核验", "capability": "check.numeric@1", "kind": "process", "check": True,
          "candidates": [
              {"agent_id": "numeric-checker", "version": "1.0.0", "rank": None, "decision": "superseded",
               "gates": {"granted": True, "released": True, "online": True},
@@ -84,8 +84,11 @@ SELECTION = {
         {"key": "risk", "title": "风险分析", "capability": "analysis.risk@1", "kind": "process", "candidates": [],
          "unfilled": "没有在线的候选"},
     ]}
-PLAN = {"plan_id": "g1a2b3c", "selection_id": "r-42", "rows": [{"key": "check", "nodes": [
-    {"id": "check-numeric-checker", "step": "check", "agent_id": "numeric-checker-v2", "version": "2.0.0"}]}]}
+PLAN = {"plan_id": "g1a2b3c", "selection_id": "r-42", "rows": [
+    {"key": "check", "cond": False, "nodes": [
+        {"id": "check-numeric-checker", "step": "check", "agent_id": "numeric-checker-v2", "version": "2.0.0"}]},
+    {"key": "recheck", "cond": True, "nodes": [  # the branch rows repeat the step's locked version
+        {"id": "recheck-numeric-checker", "step": "check", "agent_id": "numeric-checker-v2", "version": "2.0.0"}]}]}
 
 
 def test_render_selection_lists_candidates_by_rank_and_the_locked_version():
@@ -97,6 +100,9 @@ def test_render_selection_lists_candidates_by_rank_and_the_locked_version():
     assert v2 < v1 and "选中" in body[v2] and "有新版本" in body[v1] and "?" in body[v2]
     assert "空缺：没有在线的候选" in out and "模型的选择与规则不同，按规则" in out
     assert out.splitlines()[-1] == "锁定版本：check → numeric-checker-v2 2.0.0"
+    assert "check.numeric@1（核验）" in out and "credit.history@1（取数）" in out and "analysis.risk@1（加工）" in out
+    named = {**SELECTION, "initiator": {**SELECTION["initiator"], "display_name": "王敏"}}
+    assert "发起人：王敏 wangmin（客户经理）" in busctl.render_selection(PLAN, named, ROLES)
 
 
 class FakeResponse:
