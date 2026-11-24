@@ -153,7 +153,8 @@ window.EBGraph = (() => {
   const nameHtml = (name) => { const m = /^(.{2,}?)(专家|员)$/.exec(name || ''); return m ? `${esc(m[1])}<span class="sfx">${m[2]}</span>` : esc(name); };
   // steps mode (§9.6): rows are the leader's steps (free keys); edges follow each node's inputs
   const stepMode = () => (G.view?.rows || []).some((r) => !OLD_ROWS.includes(r.key) || r.nodes.some((n) => n.capability));
-  const ver = (x) => (x ? (/^v/i.test(String(x)) ? String(x) : `v${x}`) : '');
+  // versions read v<major>.<minor> everywhere (1.0.0 → v1.0); the full version is the tooltip
+  const ver = (x) => { const m = /^v?(\d+)(?:\.(\d+))?/i.exec(String(x ?? '')); return m ? `v${m[1]}.${m[2] ?? 0}` : String(x ?? ''); };
   const GATES = [['granted', '已开通', '未开通'], ['released', '已上线', '未上线'], ['online', '在线', '不在线']];
   const gateMiss = (g) => (g ? GATES.find(([k]) => g[k] === false) || null : null);
   const failWord = (c, st) => gateMiss(c.gates)?.[2] || (c.gates?.granted === 'unknown' ? '未开通' : st?.kind === 'data' ? '非指定' : '未通过');
@@ -264,7 +265,7 @@ window.EBGraph = (() => {
     if (G.sel === n.id) cls.push('sel');
     else if (G.sel && byId(G.sel)?.inputs.includes(n.id)) cls.push('in');
     const v = n.version && n.agent_id !== 'user' && !n.cond ? `<span class="ver">${esc(ver(n.version))}</span>` : '';
-    return `<div class="${cls.join(' ')}" data-id="${esc(n.id)}" data-member="${esc(n.member || '')}">${face(n)}<span class="nm">${nameHtml(n.display_name)}</span>${tail}${v}</div>`;
+    return `<div class="${cls.join(' ')}" data-id="${esc(n.id)}" data-member="${esc(n.member || '')}"${n.version ? ` title="${esc(n.version)}"` : ''}>${face(n)}<span class="nm">${nameHtml(n.display_name)}</span>${tail}${v}</div>`;
   }
 
   function rowsHtml() {
@@ -569,7 +570,7 @@ window.EBGraph = (() => {
         const dc = c.decision === 'chosen' ? '<span class="tag reuse">选中</span>' : c.decision === 'superseded' ? '<span class="dc">旧版本</span>'
           : c.decision === 'ineligible' ? `<span class="dc">${esc(failWord(c, st))}</span>` : '';
         return `<div class="rc${out ? ' out' : ''}" title="${esc(c.reason || '')}"><span class="rk">${c.rank ?? ''}</span><img src="${av(c.avatar)}" alt="">`
-          + `<span class="nm">${esc(c.display_name || c.agent_id)}</span><span class="v">${esc(ver(c.version))}</span>${gatesHtml(c.gates)}`
+          + `<span class="nm">${esc(c.display_name || c.agent_id)}</span><span class="v" title="${esc(c.version || '')}">${esc(ver(c.version))}</span>${gatesHtml(c.gates)}`
           + `<span class="ev">${out ? '' : esc(evText(c.evidence))}</span>${dc}</div>`;
       }).join('')}${st.unfilled ? `<div class="un">${esc(st.unfilled)}</div>` : ''}${st.model_reason ? `<div class="why">${esc(st.model_reason)}</div>` : ''}</div>`;
     }).join('');

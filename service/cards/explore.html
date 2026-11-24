@@ -69,7 +69,7 @@
   /* steps mode (contracts §9): a slot per step; cells sit where their transform puts them, under a virtual camera */
   .disc.steps .grid { display: block; min-height: 0; overflow: hidden; }
   .disc.steps .gc { position: absolute; left: 0; top: 0; width: var(--cw, 90px); height: 100px; justify-content: flex-start; padding-top: 9px; will-change: transform, opacity; }
-  .gc .ver { position: absolute; top: 5px; left: 7px; font-size: 9.5px; color: #a1a1aa; display: none; }
+  .gc .ver { position: absolute; top: 5px; left: 7px; font-size: 9.5px; color: #a1a1aa; display: none; z-index: 1; }
   .gc .nm .nt { position: relative; }
   .gc .strike { position: absolute; left: 2px; right: 2px; top: 52%; height: 1px; background: #a1a1aa; transform-origin: 0 50%; transform: scaleX(0); }
   .gc .ev { position: relative; width: 100%; height: 36px; flex-shrink: 0; }
@@ -256,7 +256,8 @@ function ingest(view) {
 const GATES = [['granted', '已开通', '未开通'], ['released', '已上线', '未上线'], ['online', '在线', '不在线']];
 const gateMiss = (g) => (g ? GATES.find(([k]) => g[k] === false) || null : null);
 const pct = (x) => `${Math.round(x * 100)}%`;
-const vtag = (x) => (x ? (/^v/i.test(String(x)) ? String(x) : `v${x}`) : '');
+// versions read v<major>.<minor> everywhere (1.0.0 → v1.0); the full version is the tooltip
+const vtag = (x) => { const m = /^v?(\d+)(?:\.(\d+))?/i.exec(String(x ?? '')); return m ? `v${m[1]}.${m[2] ?? 0}` : String(x ?? ''); };
 const evTags = (e) => {
   const a = e?.acceptance, r = e?.runs;
   return [a ? `验收 ${Math.round(a.score)}` : '', r?.check_pass != null ? `核验 ${pct(r.check_pass)}` : r?.calls ? `成功 ${pct(r.ok / r.calls)}` : ''];
@@ -364,6 +365,7 @@ function fillCell(c, st) {
   c.nt.textContent = v.display_name || v.agent_id;
   // the version only matters when one family is here twice
   c.ver.textContent = vtag(v.version);
+  c.ver.title = v.version || '';
   c.ver.style.display = v.version && (st.candidates || []).filter((x) => (x.family || x.agent_id) === fam).length > 1 ? 'block' : 'none';
   const [a, b] = evTags(v.evidence);
   c.e1.textContent = a; c.e2.textContent = b;
