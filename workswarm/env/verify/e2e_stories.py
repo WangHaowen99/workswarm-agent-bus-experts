@@ -5,6 +5,10 @@
                                                   # first run: explore → graph → 确认开工 → stations → 批准并交付
     /tmp/pwvenv/bin/python e2e_stories.py story2 [--record]  # saved team, chart stopped → readiness → visualizer → graph
     /tmp/pwvenv/bin/python e2e_stories.py teams              # the saved team: plugin drawer + native 专家团
+    /tmp/pwvenv/bin/python e2e_stories.py steps --goal "给 A 公司写一份授信调查报告" --name credit
+                                                  # step mode (contracts §9): the leader splits the task into steps,
+                                                  # explore card (gates, evidence, ranking) → graph with versions →
+                                                  # 选人记录 → 确认开工 → members run the steps → 批准并交付
 
 Screenshots (and the screen recording with --record) go to .local/e2e/<story>/;
 timeline.json there lists each key moment with its time since the message was sent.
@@ -61,6 +65,22 @@ class Run:
         print(f"[{self.since():7.1f}s] {name} {note}", flush=True)
         (self.out / "timeline.json").write_text(json.dumps(self.moments, ensure_ascii=False, indent=1), encoding="utf-8")
 
+    async def shot_card(self, name: str, note: str = "") -> None:
+        """The whole card frame that shows the graph (the chat column cuts it), scrolled into view first."""
+        for el in reversed(await self.page.query_selector_all("iframe")):  # the newest card
+            try:
+                frame = await el.content_frame()
+                if frame is None or not await frame.evaluate("!!(window.EBGraph && window.EBGraph.planId)"):
+                    continue
+                await el.scroll_into_view_if_needed()
+                path = self.out / f"{len(self.moments) + 1:02d}-{name}.png"
+                await el.screenshot(path=str(path))
+            except Exception:  # noqa: BLE001 - detached frame
+                continue
+            self.moments.append({"name": name, "t": self.since(), "file": path.name, "note": note})
+            print(f"[{self.since():7.1f}s] {name} {note}", flush=True)
+            return
+
     async def wait(self, js: str, timeout: float, every: float = 0.5) -> bool:
         end = time.monotonic() + timeout
         while time.monotonic() < end:
@@ -101,8 +121,8 @@ async def card_text(page: Page) -> str:
     out = []
     for frame in page.frames[1:]:
         try:
-            out.append(await frame.evaluate("document.body ? document.body.innerText : ''"))
-        except Exception:  # noqa: BLE001 - cross-origin or detached
+            out.append(await asyncio.wait_for(frame.evaluate("document.body ? document.body.innerText : ''"), 5))
+        except Exception:  # noqa: BLE001 - cross-origin, detached or busy
             pass
     return "\n".join(out)
 
@@ -121,7 +141,7 @@ async def press_in_card(run: Run, selector: str, timeout: float) -> bool:
     """Click the first element matching ``selector`` in any card frame (the graph's buttons carry data-act)."""
     end = time.monotonic() + timeout
     while time.monotonic() < end:
-        for frame in run.page.frames[1:]:
+        for frame in reversed(run.page.frames[1:]):  # the newest card first (a leader may explore twice)
             try:
                 btn = frame.locator(selector)
                 if await btn.count():
@@ -135,11 +155,11 @@ async def press_in_card(run: Run, selector: str, timeout: float) -> bool:
 
 
 async def plan_of_card(page: Page) -> dict[str, Any] | None:
-    """The plan the card's graph shows, read from the service (window.EBGraph.planId)."""
-    for frame in page.frames[1:]:
-        try:
-            pid = await frame.evaluate("window.EBGraph ? window.EBGraph.planId : ''")
-        except Exception:  # noqa: BLE001
+    """The plan the newest card's graph shows, read from the service (window.EBGraph.planId)."""
+    for frame in reversed(page.frames[1:]):
+        try:  # a frame busy animating can stall evaluate: skip it this round
+            pid = await asyncio.wait_for(frame.evaluate("window.EBGraph ? window.EBGraph.planId : ''"), 5)
+        except Exception:  # noqa: BLE001 - detached, cross-origin or slow
             continue
         if pid:
             return api("GET", f"/plans/{pid}")
@@ -151,8 +171,10 @@ def node_states(plan: dict[str, Any] | None, state: str) -> list[str]:
 
 
 async def allow_if_asked(run: Run, shot: str) -> None:
-    """The host may ask before a card acts (拒绝 / 在此应用中始终允许 / 允许)."""
-    allow = run.page.get_by_role("button", name="允许", exact=True)
+    """The host may ask before a card acts: a tool call (拒绝 / 在此应用中始终允许 / 允许) or a message
+    to the agent (「… 请求向 Agent 发送以下消息」 取消 / 发送)."""
+    allow = run.page.get_by_role("button", name="允许", exact=True).or_(
+        run.page.get_by_role("button", name="发送", exact=True))
     try:
         await allow.first.wait_for(timeout=8000)
         await run.shot(shot)
@@ -424,6 +446,91 @@ async def story2(run: Run) -> None:
     await approve(run)
 
 
+async def steps_story(run: Run, goal: str) -> None:
+    """Step mode: whatever steps the leader makes of ``goal``, the card and the graph that follow them."""
+    page = run.page
+    await page.goto(UI + "/chat/new", wait_until="networkidle")
+    await collapse_sidebar(page)
+    await team_mode(page)
+    await send(page, goal)
+    run.t0 = time.monotonic()
+    await run.shot("sent")
+    await open_team_area(run)
+    if await run.wait(HAS_CARD, 180):
+        await page.wait_for_timeout(2500)
+        await run.shot("explore-card")
+        if await wait_card(run, "验收", 90):  # evidence tags: the gates have been walked
+            await page.wait_for_timeout(1500)
+            await run.shot("explore-evidence")
+    if not await wait_card(run, "确认开工", 300):
+        await run.shot("no-graph")
+        return
+    await page.wait_for_timeout(2500)
+    await run.shot("graph-proposed")
+    await run.shot_card("graph-card")
+    plan = await plan_of_card(page)
+    if plan and plan.get("selection_id"):
+        rec = api("GET", f"/selections/{plan['selection_id']}")
+        steps = [{k: st.get(k) for k in ("key", "title", "capability", "depends_on", "duty")} for st in rec["steps"]]
+        print("LEADER STEPS " + json.dumps(steps, ensure_ascii=False), flush=True)
+        (run.out / "steps.json").write_text(json.dumps({"plan_id": plan["plan_id"], "selection_id": rec["selection_id"],
+                                                        "steps": steps}, ensure_ascii=False, indent=1), encoding="utf-8")
+    if await press_in_card(run, "[data-act=record]", 10):
+        await page.wait_for_timeout(2000)
+        await run.shot_card("selection-record")
+        await press_in_card(run, "[data-act=record]", 5)
+        await page.wait_for_timeout(800)
+    await page.wait_for_timeout(15000)  # nobody joins before the user confirms
+    await run.shot("before-confirm", f"plan={(await plan_of_card(page) or {}).get('state')} "
+                                     f"members={await page.evaluate(MEMBERS)}")
+    if not await press_in_card(run, "[data-act=confirm]", 10):
+        print("no 确认开工 button found", flush=True)
+        return
+    await allow_if_asked(run, "confirm-approval")
+    await page.wait_for_timeout(1500)
+    await run.shot("graph-confirmed", f"plan={(await plan_of_card(page) or {}).get('state')}")
+    if await run.wait(f"{MEMBERS} > 1", 240, 0.2):
+        await page.wait_for_timeout(600)
+        await run.shot("members-fly-in")
+    await follow_steps(run, 1800)
+    await approve(run)
+
+
+async def follow_steps(run: Run, timeout: float) -> None:
+    """One shot whenever another node of the graph is done, one of a member's stream, then the leader's last line."""
+    page = run.page
+    done: set[str] = set()
+    streamed = False
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        plan = await plan_of_card(page)
+        now_done = set(node_states(plan, "done")) | set(node_states(plan, "skipped"))
+        running = node_states(plan, "running")
+        if not streamed and running and done:  # a later step is on: show its member's stream
+            name = next((n["display_name"] for r in plan["rows"] for n in r["nodes"] if n["id"] == running[0]), "")
+            rows = page.locator("[data-testid=team-area-member-item]")
+            for i in range(await rows.count()):
+                if name and (await rows.nth(i).inner_text()).startswith(name):
+                    await rows.nth(i).click()
+                    break
+            await page.wait_for_timeout(6000)
+            await run.shot("member-stream", f"running={running}")
+            streamed = True
+        new = sorted(now_done - done)
+        if new and plan and plan.get("state") not in ("ready", "delivered"):
+            await page.wait_for_timeout(1200)
+            await run.shot(f"done-{len(now_done)}", f"done={new} state={plan.get('state')}")
+        done |= now_done
+        body = await run.text()
+        if DONE in body or "待你在卡片上批准" in body or (plan and plan.get("state") == "ready" and "全部完成" in body):
+            await page.wait_for_timeout(2000)
+            await run.shot("done", f"plan={plan and plan.get('state')}")
+            await run.shot_card("graph-done")
+            return
+        await asyncio.sleep(2)
+    await run.shot("timeout")
+
+
 async def online(run: Run) -> None:
     page = run.page
     await page.goto(UI + "/", wait_until="networkidle")
@@ -455,14 +562,16 @@ async def teams(run: Run) -> None:
 
 async def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("story", choices=["online", "teams", "story1", "story2", "save"])
+    ap.add_argument("story", choices=["online", "teams", "story1", "story2", "save", "steps"])
+    ap.add_argument("--goal", default="", help="steps: what the user sends")
+    ap.add_argument("--name", default="", help="steps: screenshots go to .local/e2e/steps-<name>/")
     ap.add_argument("--session", default="", help="save: the story1 session whose explore card saves the team")
     ap.add_argument("--record", action="store_true")
     ap.add_argument("--headed", action="store_true")
     ap.add_argument("--pause", action="store_true", help="story1: 暂停 after 查数, 继续 20 s later")
     ap.add_argument("--offline", default="", help="story1: stop this expert after 确认开工 and swap it on the card")
     args = ap.parse_args()
-    out = OUT / args.story
+    out = OUT / (f"steps-{args.name}" if args.story == "steps" and args.name else args.story)
     async with async_playwright() as p:
         browser = await p.chromium.launch(executable_path=CHROME, headless=not args.headed,
                                           args=["--no-proxy-server"])
@@ -476,6 +585,8 @@ async def main() -> None:
                 await save_only(run, args.session)
             elif args.story == "story1":
                 await story1(run, pause=args.pause, offline=args.offline)
+            elif args.story == "steps":
+                await steps_story(run, args.goal or GOAL)
             else:
                 await {"online": online, "teams": teams, "story2": story2}[args.story](run)
         finally:
