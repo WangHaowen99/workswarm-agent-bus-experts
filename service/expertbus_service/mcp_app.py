@@ -125,6 +125,7 @@ def capability_lines(caps: list[dict[str, Any]]) -> str:
         return "能力目录读不到：现在只能不给 steps，按年报六工位组队。"
     return "能力表：\n" + "\n".join(
         f"- {c['id']} {c.get('name') or ''}（{'核验' if c.get('check') else KIND_LABEL.get(c.get('kind'), '加工')}）"
+        + (f"：{c['note'].strip()}" if isinstance(c.get("note"), str) and c["note"].strip() else "")
         for c in caps)
 
 

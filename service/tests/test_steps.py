@@ -113,18 +113,18 @@ async def test_builtin_explorer_runs_the_three_gates_per_step(services, rdc, eve
     # the record is on disk, readable over HTTP, and replays to the same answer
     path = tmp_path / "state" / "selections" / f"{run.run_id}.json"
     rec = json.loads(path.read_text(encoding="utf-8"))
-    assert rec["kind"] == "explore" and rec["catalog_version"] == "2026-11-24" and rec["initiator"] is None
+    assert rec["kind"] == "explore" and rec["catalog_version"] == "2026-11-24.1" and rec["initiator"] is None
     assert rec["require_initiator"] is False and any("unknown" in n for n in rec["notes"])
     got = (await client.get(f"/api/selections/{run.run_id}")).json()
     assert [s["key"] for s in got["steps"]] == ["data", "fin", "risk", "write", "num"]
     # cards print the catalog name of each step's capability, in the record and in both explore views
-    names = ["查经营指标", "财务分析", "风险分析", "写报告", "数值核验"]
+    names = ["查年报经营指标", "财务分析", "风险分析", "写报告", "数值核验"]
     assert [s["capability_name"] for s in got["steps"]] == names
     view = (await client.get(f"/api/explore/{run.run_id}")).json()
     assert [s["capability_name"] for s in view["steps"]] == [s["capability_name"] for s in view["stations"]] == names
     assert step(view, "data")["owner"] == "数据管理部" and step(view, "data")["kind"] == "data"
     assert ev[0]["steps"][0] == {"key": "data", "title": "查经营指标", "capability": "report.metrics@1",
-                                 "capability_name": "查经营指标"}
+                                 "capability_name": "查年报经营指标"}
     assert (await client.post(f"/api/selections/{run.run_id}/replay")).json() == {"same": True, "diff": []}
     assert (await client.get("/api/selections/run-nope")).status_code == 404
     # the explore view keeps the per-branch shape too

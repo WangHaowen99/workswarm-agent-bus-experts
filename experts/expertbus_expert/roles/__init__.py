@@ -26,7 +26,7 @@ CAPABILITIES = {
     "customer.overdue@1": "查逾期客户",
     "customer.profile@1": "查客户资料",
     "credit.history@1": "查历史审批记录",
-    "report.metrics@1": "查经营指标",
+    "report.metrics@1": "查年报经营指标",
     "analysis.finance@1": "财务分析",
     "analysis.risk@1": "风险分析",
     "analysis.capital@1": "资本分析",

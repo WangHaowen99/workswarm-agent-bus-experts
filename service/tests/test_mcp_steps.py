@@ -253,6 +253,15 @@ async def test_a_saved_step_team_with_no_step_filled_says_why(svc: SimpleNamespa
     assert data["unfilled"][0] == "查客户资料：未开通：发起人的角色不能调用它" and len(data["unfilled"]) == 5
 
 
+def test_the_capability_table_carries_the_catalog_notes():
+    from expertbus_service.mcp_app import capability_lines
+    from expertbus_service.plan import load_capabilities as catalog_entries
+
+    lines = capability_lines(catalog_entries()).splitlines()  # the platform catalog the leader reads
+    assert "- report.metrics@1 查年报经营指标（数据）：上市银行年报里的经营指标，不含对公客户" in lines
+    assert "- analysis.finance@1 财务分析（加工）" in lines  # no note, nothing after the kind
+
+
 def http_client(app: Starlette, token: str | None) -> Client:
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     http = httpx2.AsyncClient(transport=httpx2.ASGITransport(app), headers=headers)

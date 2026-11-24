@@ -1,8 +1,9 @@
-{"version": "2026-11-24", "capabilities": [
+{"version": "2026-11-24.1", "capabilities": [
  {"id": "customer.overdue@1", "name": "查逾期客户", "kind": "data", "owner": "数据管理部", "family": "customer-data"},
  {"id": "customer.profile@1", "name": "查客户资料", "kind": "data", "owner": "数据管理部", "family": "customer-data"},
  {"id": "credit.history@1", "name": "查历史审批记录", "kind": "data", "owner": "信贷管理部", "family": "credit-records"},
- {"id": "report.metrics@1", "name": "查经营指标", "kind": "data", "owner": "数据管理部", "family": "material"},
+ {"id": "report.metrics@1", "name": "查年报经营指标", "kind": "data", "owner": "数据管理部", "family": "material",
+  "note": "上市银行年报里的经营指标，不含对公客户"},
  {"id": "analysis.finance@1", "name": "财务分析", "kind": "process"},
  {"id": "analysis.risk@1", "name": "风险分析", "kind": "process"},
  {"id": "analysis.capital@1", "name": "资本分析", "kind": "process"},

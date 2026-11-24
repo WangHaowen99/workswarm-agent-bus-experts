@@ -168,6 +168,7 @@ class Capability:
     owner: str = ""
     family: str = ""  # data capabilities: the only expert family allowed to declare it
     check: bool = False  # a check step: a failed verdict triggers revise / re-check / review (§4.2)
+    note: str = ""  # what the capability covers and what it does not, for whoever splits a task into steps
 
     def public(self) -> dict[str, Any]:
         out: dict[str, Any] = {"id": self.id, "name": self.name, "kind": self.kind}
@@ -177,6 +178,8 @@ class Capability:
             out["family"] = self.family
         if self.check:
             out["check"] = True
+        if self.note:
+            out["note"] = self.note
         return out
 
 
@@ -217,7 +220,7 @@ def load_capabilities(path: Path | None) -> CapabilityCatalog:
             continue  # a data capability without its family could never be served
         caps[item["id"]] = Capability(id=item["id"], name=_str(item.get("name")) or item["id"], kind=kind,
                                       owner=_str(item.get("owner")), family=_str(item.get("family")),
-                                      check=item.get("check") is True)
+                                      check=item.get("check") is True, note=_str(item.get("note")).strip())
     return CapabilityCatalog(version=_str(raw.get("version")), capabilities=caps)
 
 
