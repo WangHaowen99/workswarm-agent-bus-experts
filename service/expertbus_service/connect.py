@@ -91,6 +91,8 @@ class Connector:
                            on_state=on_state)
         async with httpx.AsyncClient(timeout=8.0, trust_env=False, transport=self.transport) as http:
             await reg.register(http)
+        # pull RDC now, so /experts already lists the new card when the caller refreshes after this reply
+        await self.registry.poll_once()
         conn = Connection(agent_id, reg.instance_id, card_url, machine, stop)
         self.connections[reg.instance_id] = conn
         conn.task = asyncio.ensure_future(self._keep(conn, reg))

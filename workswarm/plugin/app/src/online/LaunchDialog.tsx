@@ -5,6 +5,12 @@ import { P, eo, now, useFrame } from "../motion";
 import { avatarUrl, pct, type Store } from "../store";
 import { useEsc } from "./ExpertDrawer";
 
+/** 卡片上的写法：主版本.次版本（1.0.0 → v1.0）。 */
+const shortVersion = (v?: string) => {
+  const m = /^v?(\d+)\.(\d+)/.exec(v ?? "");
+  return m ? `v${m[1]}.${m[2]}` : v ?? "";
+};
+
 export function LaunchDialog({ store, onClose }: { store: Store; onClose: () => void }) {
   const experts = store.experts;
   const [mode, setMode] = useState<"launch" | "connect">("launch");
@@ -75,7 +81,7 @@ export function LaunchDialog({ store, onClose }: { store: Store; onClose: () => 
           <div className="fl">专家</div>
           <div className="pick">
             <button className="sel" data-testid="launch-expert" onClick={(ev) => { ev.stopPropagation(); setMenu(!menu); }}>
-              {e && <><img src={avatarUrl(e.avatar)} alt="" /><b>{e.display_name}</b><span>{[e.version, e.category].filter(Boolean).join(" · ")}</span></>}
+              {e && <><img src={avatarUrl(e.avatar)} alt="" /><b>{e.display_name}</b><span>{[shortVersion(e.version), e.category].filter(Boolean).join(" · ")}</span></>}
               <span style={{ marginLeft: "auto" }}>⌄</span>
             </button>
             {menu && <div className="menu">{experts.map((x) => (
