@@ -15,8 +15,15 @@ import java.util.concurrent.CountDownLatch;
  * One exploration run and its live snapshot (contracts §4 /explore). Every change happens under the
  * run's monitor and is visible to the next GET at once, so the service mirrors it as events while
  * the agents work. Decisions are final: a candidate leaves "pending" exactly once.
+ *
+ * <p>Step mode (contracts §9): one branch per step of the service's selection {@link #selectionId};
+ * the service holds candidates and decisions, a branch only keeps what the service answered.
  */
 final class Run {
+
+    /** One step of a step run (contracts §9.6). */
+    record Step(String key, String title, String capability) {
+    }
 
     static final String EXPLORER = "loop-forest";
     private static final int TRACE_KEEP = 300;
@@ -29,6 +36,8 @@ final class Run {
     final String goal;
     final List<Branch> branches = new ArrayList<>();
     final Set<String> exclude;
+    /** Step mode: the service's selection id (its run id); null for a station run. */
+    final String selectionId;
     volatile Seat seat;
     private String seatHint;
 
@@ -50,10 +59,39 @@ final class Run {
         this.seat = seat;
         this.seatHint = seatHint;
         this.exclude = Set.copyOf(exclude);
+        this.selectionId = null;
         int i = 1;
         for (String s : stations) {
             branches.add(new Branch(this, s, "b" + i++));
         }
+    }
+
+    /** A step run: one branch per step of the service's selection. */
+    Run(String id, String goal, String selectionId, List<Step> steps) {
+        this.id = id;
+        this.goal = goal;
+        this.exclude = Set.of();
+        this.selectionId = selectionId;
+        int i = 1;
+        for (Step s : steps) {
+            Branch b = new Branch(this, s.title(), "b" + i++);
+            b.stepKey = s.key();
+            b.capability = s.capability();
+            branches.add(b);
+        }
+    }
+
+    boolean stepMode() {
+        return selectionId != null;
+    }
+
+    Branch step(String key) {
+        for (Branch b : branches) {
+            if (key.equals(b.stepKey)) {
+                return b;
+            }
+        }
+        return null;
     }
 
     // ---- lifecycle ------------------------------------------------------------------------------
@@ -147,6 +185,15 @@ final class Run {
 
     private List<Map<String, Object>> buildRoster() {
         List<Map<String, Object>> out = new ArrayList<>();
+        if (stepMode()) {
+            for (Branch b : branches) {
+                if (b.chosenAgent != null) {
+                    out.add(Json.map("station", b.station, "step", b.stepKey, "capability", b.capability,
+                            "agent_id", b.chosenAgent, "reason", b.chosenReason));
+                }
+            }
+            return out;
+        }
         for (Branch b : branches) {
             for (Cand c : b.candidates) {
                 if ("chosen".equals(c.decision)) {
@@ -173,6 +220,9 @@ final class Run {
         v.put("explorer", EXPLORER);
         v.put("stations", stations);
         v.put("roster", roster == null ? null : new ArrayList<>(roster));
+        if (stepMode()) {
+            v.put("selection_id", selectionId);
+        }
         v.putAll(Json.map(
                 "seat", seat == null ? null : Json.map("agent_id", seat.agentId(), "display_name", seat.displayName()),
                 "queue_position", "queued".equals(state) ? queuePosition : null,
@@ -206,6 +256,15 @@ final class Run {
         String customQuestion;     // first free question, only for stations without a scored trial
         final Set<String> decidedByRules = new LinkedHashSet<>();
         final Set<String> decidedByAgent = new LinkedHashSet<>();
+        // step mode: what the service answered for this step
+        String stepKey;
+        String capability;
+        List<String> order = List.of();
+        String chosenAgent;
+        String chosenReason;
+        String modelReason;
+        boolean modelOverruled;
+        String unfilled;
 
         Branch(Run run, String station, String branchId) {
             this.run = run;
@@ -243,6 +302,15 @@ final class Run {
         }
 
         Map<String, Object> view() {
+            if (stepKey != null) {
+                Map<String, Object> v = Json.map("station", station, "branch_id", branchId, "step", stepKey,
+                        "capability", capability, "state", state, "order", new ArrayList<>(order),
+                        "chosen", chosenAgent, "reason", chosenReason, "unfilled", unfilled,
+                        "model_reason", modelReason, "note", note.isEmpty() ? null : note);
+                v.put("model_overruled", modelOverruled);
+                v.put("candidates", List.of());
+                return v;
+            }
             List<Object> cs = new ArrayList<>();
             for (Cand c : candidates) {
                 cs.add(c.view());

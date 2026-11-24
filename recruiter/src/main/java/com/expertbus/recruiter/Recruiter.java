@@ -33,6 +33,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  * call) and a hard one (the engine thread is abandoned); then every branch the agents did not
  * close is finished by the built-in rules, and the run ends {@code done}. It ends {@code failed}
  * only when RDC could not be read for any station, so the service's own explorer can take over.
+ *
+ * <p>Step runs (contracts §9) work the same way, except that the service owns the rules: each
+ * branch asks the service for its step's ranking and only writes the reason; every step the
+ * agents leave open is closed with the service's template reason. Such a run fails only when the
+ * service could not be reached for any step.
  */
 final class Recruiter implements AutoCloseable {
 
@@ -102,6 +107,19 @@ final class Recruiter implements AutoCloseable {
         return run;
     }
 
+    /** Queues a step run for the service's selection {@code selectionId} (its run id). */
+    Run submitSteps(String goal, String selectionId, List<Run.Step> steps) {
+        Run run = new Run("rec-" + UUID.randomUUID().toString().replace("-", "").substring(0, 10), goal, selectionId,
+                steps);
+        synchronized (runs) {
+            prune();
+            runs.put(run.id, run);
+        }
+        queue.addLast(run);
+        LOG.info("step run {} queued for {}: {} steps, {} ahead", run.id, selectionId, steps.size(), queuePosition(run));
+        return run;
+    }
+
     Optional<Map<String, Object>> view(String runId) {
         Run run;
         synchronized (runs) {
@@ -135,7 +153,7 @@ final class Recruiter implements AutoCloseable {
     Map<String, Object> health() {
         Run now = current;
         return Json.map("ok", true, "explorer", Run.EXPLORER, "engine", engineName(), "running",
-                now == null ? null : now.id, "queued", queue.size());
+                now == null ? null : now.id, "queued", queue.size(), "steps", true);
     }
 
     private void loop() {
@@ -159,6 +177,10 @@ final class Recruiter implements AutoCloseable {
     }
 
     void execute(Run run) {
+        if (run.stepMode()) {
+            executeSteps(run);
+            return;
+        }
         long t0 = System.currentTimeMillis();
         run.start();
         Map<Run.Branch, StationScout> scouts = new LinkedHashMap<>();
@@ -195,11 +217,59 @@ final class Recruiter implements AutoCloseable {
                 run.degraded().isEmpty() ? "" : " (rules: " + run.degraded() + ")");
     }
 
-    /** Runs the engine under the deadlines; returns why the rules must step in, or null. */
+    void executeSteps(Run run) {
+        long t0 = System.currentTimeMillis();
+        run.start();
+        Map<Run.Branch, StepScout> scouts = new LinkedHashMap<>();
+        for (Run.Branch b : run.branches) {
+            scouts.put(b, new StepScout(run, b, bus));
+        }
+        String cause = engine == null ? "未配置模型" : drive(run, () -> engine.exploreSteps(run, scouts));
+        if (cause != null) {
+            run.degrade(cause);
+        }
+        String rest = cause != null ? cause : "主代理没有分叉这个步骤";
+        List<CompletableFuture<Void>> finishing = new ArrayList<>();
+        for (StepScout s : scouts.values()) {
+            finishing.add(CompletableFuture.runAsync(() -> s.finish(rest), pool));
+        }
+        try {
+            CompletableFuture.allOf(finishing.toArray(CompletableFuture[]::new)).get(120, TimeUnit.SECONDS);
+        } catch (TimeoutException | ExecutionException e) {
+            LOG.warn("run {}: not every step was closed: {}", run.id, e.toString());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        synchronized (run) {
+            for (Run.Branch b : run.branches) {
+                if (!b.closed) {
+                    b.closed = true;
+                    b.state = b.chosenAgent == null ? "empty" : "done";
+                    b.note = "没有在时限内结束";
+                }
+            }
+        }
+        boolean blind = scouts.values().stream().allMatch(StepScout::unreachable);
+        run.finish(blind ? "failed" : "done", blind ? "expert-bus 服务不可达" : "");
+        LOG.info("step run {} {} in {} ms{}", run.id, run.state(), System.currentTimeMillis() - t0,
+                run.degraded().isEmpty() ? "" : " (rules: " + run.degraded() + ")");
+    }
+
+    /** The engine's part of a run, stoppable by the deadlines. */
+    @FunctionalInterface
+    interface EngineCall {
+        void run() throws Exception;
+    }
+
     private String drive(Run run, Map<Run.Branch, StationScout> scouts) {
+        return drive(run, () -> engine.explore(run, scouts));
+    }
+
+    /** Runs the engine under the deadlines; returns why the rules must step in, or null. */
+    private String drive(Run run, EngineCall call) {
         int soft = cfg.runTimeoutSeconds();
         Future<?> f = engines.submit(() -> {
-            engine.explore(run, scouts);
+            call.run();
             return null;
         });
         ScheduledFuture<?> deadline = timers.schedule(() -> run.cancel("超过 " + soft + " 秒"), soft, TimeUnit.SECONDS);

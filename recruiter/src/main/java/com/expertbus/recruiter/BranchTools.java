@@ -97,6 +97,25 @@ final class BranchTools {
                                 Json.str(a.get("reason"))), run, bid));
     }
 
+    /** Step mode (contracts §9.4): read the rule's ranking, write the reason. The rule's choice stands. */
+    static List<ScoutTool> createForStep(StepScout scout, String suffix) {
+        Run run = scout.branch().run;
+        String bid = scout.branch().branchId;
+        String title = scout.branch().station;
+        return List.of(
+                new ScoutTool("get_ranking@" + suffix, "get_ranking",
+                        "取本步骤（" + title + "）的候选和规则结果：每位候选的三关 gates（granted 已开通、released 已发布、"
+                                + "online 在线）、证据（acceptance 验收分、runs 调用记录）、名次 rank 和决定；"
+                                + "rule_choice 是规则选中的专家，unfilled 是没人过三关时的原因。",
+                        schema(Map.of(), List.of()), a -> scout.ranking(), run, bid),
+                new ScoutTool("write_reason@" + suffix, "write_reason",
+                        "写本步骤的选人理由并结束本步骤。choice 填你认为该选的 agent_id（规则选中者以外的人不会被采用，"
+                                + "只会记为模型意见）；reason 一句话、不超过 40 字，只引用 get_ranking 返回的事实。",
+                        schema(Map.of("choice", prop("string", "你认为该选的 agent_id；没人过三关时留空"),
+                                "reason", prop("string", "一句话理由，不超过 40 字")), List.of("reason")),
+                        a -> scout.submit(Json.str(a.get("choice")), Json.str(a.get("reason"))), run, bid));
+    }
+
     private static Map<String, Object> prop(String type, String description) {
         Map<String, Object> p = new LinkedHashMap<>();
         p.put("type", type);

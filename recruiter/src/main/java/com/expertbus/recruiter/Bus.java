@@ -42,4 +42,11 @@ interface Bus {
      */
     Trials.Answer ask(String agentId, String text, Map<String, Object> metadata, Duration timeout,
             BiConsumer<String, String> onStart);
+
+    /**
+     * expert-bus service POST /api/selections/{selection}/steps/{key}/rank (contracts §9.4): the step's
+     * candidates, three gates, evidence and the rule's ranking; with {choice, reason} or {final: true} it
+     * closes the step. The rule decides; a different choice is recorded as model_overruled.
+     */
+    Map<String, Object> rank(String selectionId, String stepKey, Map<String, Object> body) throws IOException;
 }

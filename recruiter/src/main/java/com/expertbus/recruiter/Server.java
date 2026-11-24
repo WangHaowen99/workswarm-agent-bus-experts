@@ -19,8 +19,9 @@ import java.util.concurrent.Executors;
  * HTTP front of the recruiter (contracts §0, §4 /explore):
  *
  * <pre>
- * GET  /api/health                → {ok, explorer, engine, running, queued}
+ * GET  /api/health                → {ok, explorer, engine, running, queued, steps: true}
  * POST /api/explore               {goal, stations?, seat?, exclude?} → {run_id, state}
+ *                                 {goal, selection_id, steps:[{key, title, capability}]} → step run (contracts §9)
  * GET  /api/explore/{run_id}      → run model of the service's GET /explore/{id} (+ queue_position, trace, ...)
  * GET  /api/explore               → recent runs
  * </pre>
@@ -116,9 +117,44 @@ public final class Server {
             send(ex, 400, Map.of("error", "goal is required"));
             return;
         }
+        if (body.containsKey("steps")) {
+            String selection = Json.str(body.get("selection_id"));
+            List<Run.Step> steps = steps(body.get("steps"));
+            if (!SELECTION_ID.matcher(selection).matches() || steps == null) {
+                send(ex, 400, Map.of("error", "steps need a selection_id and 1..12 steps of {key, title, capability}"));
+                return;
+            }
+            Run run = recruiter.submitSteps(Json.cut(goal, 2000), selection, steps);
+            send(ex, 200, Json.map("run_id", run.id, "state", run.state()));
+            return;
+        }
         Run run = recruiter.submit(Json.cut(goal, 2000), strings(body.get("stations")), Json.str(body.get("seat")),
                 strings(body.get("exclude")));
         send(ex, 200, Json.map("run_id", run.id, "state", run.state()));
+    }
+
+    private static final java.util.regex.Pattern SELECTION_ID = java.util.regex.Pattern.compile("[A-Za-z0-9_-]{1,64}");
+    private static final java.util.regex.Pattern STEP_KEY = java.util.regex.Pattern.compile("[a-z][a-z0-9-]{0,23}");
+
+    /** The steps of a step run, or null when malformed (the service has validated them already). */
+    static List<Run.Step> steps(Object raw) {
+        List<Object> items = Json.list(raw);
+        if (items.isEmpty() || items.size() > 12) {
+            return null;
+        }
+        List<Run.Step> out = new ArrayList<>();
+        for (Object o : items) {
+            Map<String, Object> st = Json.object(o);
+            String key = Json.str(st.get("key"));
+            String capability = Json.str(st.get("capability"));
+            if (!STEP_KEY.matcher(key).matches() || capability.isBlank()
+                    || out.stream().anyMatch(s -> s.key().equals(key))) {
+                return null;
+            }
+            String title = Json.str(st.get("title")).strip();
+            out.add(new Run.Step(key, Json.head(title.isEmpty() ? key : title, 40), Json.head(capability, 60)));
+        }
+        return out;
     }
 
     private static List<String> strings(Object raw) {

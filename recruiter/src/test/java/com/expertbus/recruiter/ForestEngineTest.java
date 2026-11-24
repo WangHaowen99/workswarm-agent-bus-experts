@@ -29,6 +29,18 @@ class ForestEngineTest {
     }
 
     @Test
+    void aStepForkClaimsTheStepItNames() {
+        Run run = new Run("rec-s", "目标", "run-1", List.of(new Run.Step("data", "查经营指标", "report.metrics@1"),
+                new Run.Step("data-2", "查客户", "customer.profile@1"), new Run.Step("write", "写报告", "report.write@1")));
+        assertEquals("data-2", ForestEngine.claimStep(run, "步骤：data-2\n查客户资料").branch().stepKey);
+        assertEquals("data", ForestEngine.claimStep(run, "步骤: data 查指标").branch().stepKey);
+        assertTrue(ForestEngine.claimStep(run, "步骤：data 又一次").error().contains("已经有分支"));
+        assertEquals("write", ForestEngine.claimStep(run, "把结论写报告").branch().stepKey);
+        assertTrue(ForestEngine.claimStep(run, "做点别的").error().contains("步骤："));
+        assertTrue(ForestEngine.stepHostInput(run).contains("- data-2：查客户（customer.profile@1）"));
+    }
+
+    @Test
     void hostInputListsStationsAndSeat() {
         Run seat = new Run("rec-s", "替补图表专家", List.of("图表"), null, "图表专家", Set.of());
         assertTrue(ForestEngine.hostInput(seat).contains("替补：图表专家"));

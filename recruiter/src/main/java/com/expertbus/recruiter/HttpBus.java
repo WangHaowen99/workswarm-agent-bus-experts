@@ -132,6 +132,27 @@ final class HttpBus implements Bus {
         http.sendAsync(req, HttpResponse.BodyHandlers.discarding());
     }
 
+    @Override
+    public Map<String, Object> rank(String selectionId, String stepKey, Map<String, Object> body) throws IOException {
+        if (cfg.serviceUrl().isEmpty()) {
+            throw new IOException("expert-bus service not configured");
+        }
+        HttpRequest req = HttpRequest.newBuilder(URI.create(cfg.serviceUrl() + "/api/selections/"
+                        + URLEncoder.encode(selectionId, StandardCharsets.UTF_8) + "/steps/"
+                        + URLEncoder.encode(stepKey, StandardCharsets.UTF_8) + "/rank"))
+                .timeout(Duration.ofSeconds(60)).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(Json.write(body == null ? Map.of() : body))).build();
+        HttpResponse<String> r = send(req);
+        if (r.statusCode() / 100 != 2) {
+            throw new IOException("rank HTTP " + r.statusCode());
+        }
+        Object parsed = Json.read(r.body());
+        if (!(parsed instanceof Map<?, ?>)) {
+            throw new IOException("rank: not a JSON object");
+        }
+        return Json.object(parsed);
+    }
+
     // ---- Gateway -----------------------------------------------------------------------------
 
     private synchronized String token() throws IOException {
