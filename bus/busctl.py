@@ -12,15 +12,21 @@ otherwise intercept 127.0.0.1 traffic.
     python bus/busctl.py users       # demo login users, their roles and what each role may call
     python bus/busctl.py token USER  # print a fresh login token of a demo user (a secret)
     python bus/busctl.py login USER  # log this WorkSwarm in as USER (.local/bus/login.json)
+    python bus/busctl.py audit [--user USER] [--plan PLAN_ID] [--limit N]   # who called which expert, read-only
     python bus/busctl.py status
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import secrets
+import subprocess
 import sys
+import unicodedata
 import uuid
+from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 
 import requests
@@ -381,6 +387,180 @@ def cmd_login(args: argparse.Namespace) -> None:
     print(json.dumps({"login": str(out), "user": args.user}))
 
 
+# ---- audit (contracts §9.7) ----------------------------------------------------------------------
+# Read-only: the transaction is read-only and every value is a psql variable, never pasted into SQL.
+AUDIT_SQL = r"""
+\set ON_ERROR_STOP on
+SET default_transaction_read_only = on;
+SELECT coalesce(json_agg(t ORDER BY t.id), '[]'::json) FROM (
+  SELECT id, created_at, record_type, decision, original_user_id, current_agent, conversation_id,
+         operation, result_code, roles
+  FROM authz_audit
+  WHERE tenant_id = :'tenant'
+    AND (record_type = 'TARGET' OR (record_type = 'IDENTITY' AND decision <> 'ALLOW'))
+    AND (:'uid' = '' OR original_user_id = :'uid')
+    AND (:'prefix' = '' OR starts_with(conversation_id, :'prefix'))
+  ORDER BY id DESC LIMIT :limit
+) t;
+"""
+PLAN_ID = re.compile(r"^[A-Za-z0-9]{1,32}$")
+CONTEXT = re.compile(r"^eb-(?P<plan>[A-Za-z0-9]+)-(?P<node>.+)-(?P<attempt>\d+)$")
+DECISIONS = {"ALLOW": "放行", "DENY": "拒绝", "ERROR": "出错"}
+# operation -> where the decision was made: a call through the Gateway (A2A method names), or a check
+# without a call (invocations:check: an expert verifying its caller, the service checking who may use whom).
+STEPS = {"invoke": "核验", "select": "选人"}
+SELECTION_DECISIONS = {"chosen": "选中", "rejected": "落选", "superseded": "有新版本", "ineligible": "资格不符"}
+
+
+def node_of(conversation_id: str) -> str:
+    """'g1a2b3c · data-customer-data #1' for an expert-bus call (eb-<plan>-<node>-<attempt>), else '—'."""
+    m = CONTEXT.match(conversation_id or "")
+    return f"{m['plan']} · {m['node']} #{m['attempt']}" if m else "—"
+
+
+def width(text: str) -> int:
+    return sum(2 if unicodedata.east_asian_width(ch) in "WF" else 1 for ch in text)
+
+
+def table(columns: list[str], rows: list[list[str]]) -> str:
+    """Left-aligned columns padded by display width (CJK counts twice), for a terminal recording."""
+    widths = [max(width(str(r[i])) for r in [columns, *rows]) for i in range(len(columns))]
+
+    def line(cells: list[str]) -> str:
+        return "  ".join(str(c) + " " * (w - width(str(c))) for c, w in zip(cells, widths)).rstrip()
+    return "\n".join([line(columns), line(["─" * w for w in widths]), *(line(r) for r in rows)])
+
+
+def run_psql(container: str, sql: str, variables: dict[str, str]) -> str:
+    cmd = ["docker", "exec", "-i", container, "psql", "-U", "agent_rdc", "-d", "agent_rdc", "-X", "-q", "-A", "-t"]
+    for k, v in variables.items():
+        cmd += ["-v", f"{k}={v}"]
+    res = subprocess.run(cmd + ["-f", "-"], input=sql, capture_output=True, text=True, timeout=30)
+    if res.returncode != 0:
+        raise SystemExit(f"audit query failed: {res.stderr.strip()[:300]}")
+    return res.stdout.strip()
+
+
+def fetch_audit(query: Callable[[str, dict[str, str]], str], user_id: str = "", plan: str = "",
+                limit: int = 30) -> list[dict]:
+    """Audit rows, oldest first: every target decision, plus identity checks that did not pass."""
+    out = query(AUDIT_SQL, {"tenant": TENANT, "uid": user_id, "prefix": f"eb-{plan}-" if plan else "",
+                            "limit": str(int(limit))})
+    return json.loads(out[out.index("["):]) if "[" in out else []  # json_agg may span lines
+
+
+def render_audit(rows: list[dict], people: dict[str, str], role_names: dict[str, str]) -> str:
+    body = []
+    for r in rows:
+        at = datetime.fromisoformat(r["created_at"]).astimezone().strftime("%m-%d %H:%M:%S")
+        roles = "、".join(role_names.get(x, x) for x in (r.get("roles") or [])) or "—"
+        result = DECISIONS.get(r["decision"], r["decision"])
+        if r.get("result_code"):
+            result += f"（{r['result_code']}）"
+        agent = r["current_agent"] if r["record_type"] == "TARGET" else "（身份核验）"
+        step = STEPS.get(r.get("operation") or "", "网关调用")
+        body.append([at, people.get(r["original_user_id"], r["original_user_id"][:12]), agent, roles, step, result,
+                     node_of(r.get("conversation_id", ""))])
+    if not body:
+        return "没有匹配的审计记录。"
+    allowed = sum(1 for r in rows if r["decision"] == "ALLOW")
+    return (table(["时间", "人", "专家", "角色", "环节", "结果", "关联节点"], body)
+            + f"\n\n共 {len(rows)} 条：放行 {allowed}，拒绝或出错 {len(rows) - allowed}。")
+
+
+def render_selection(plan: dict, selection: dict, role_names: dict[str, str]) -> str:
+    """The selection record behind a graph (contracts §9.5): per step, candidates by rank and who was locked in."""
+    initiator = selection.get("initiator") or {}
+    who = (f"{initiator.get('username') or initiator.get('user_id', '')}"
+           f"（{'、'.join(role_names.get(x, x) for x in initiator.get('roles') or []) or '无角色'}）"
+           if initiator else "未知（没有发起人身份）")
+    head = [f"编排图 {plan.get('plan_id', '')}  选人记录 {selection.get('selection_id', '')}"
+            f"（{selection.get('kind', '')}，{selection.get('at', '')}）",
+            f"发起人：{who}    目录版本：{selection.get('catalog_version', '')}"]
+    mark = {True: "✓", False: "✗", "unknown": "?"}
+    rows = []
+    for step in selection.get("steps") or []:
+        label = f"{step.get('key', '')} {step.get('title', '')}".strip()
+        cap = f"{step.get('capability', '')}（{'取数' if step.get('kind') == 'data' else '加工'}）"
+        cands = sorted(step.get("candidates") or [], key=lambda c: (c.get("rank") is None, c.get("rank") or 0))
+        if not cands:
+            rows.append([label, cap, "—", "—", "", "", "", "", "", f"空缺：{step.get('unfilled') or '没有候选'}"])
+            continue
+        for i, c in enumerate(cands):
+            gates = c.get("gates") or {}
+            acc = ((c.get("evidence") or {}).get("acceptance") or {}).get("score")
+            decision = SELECTION_DECISIONS.get(c.get("decision", ""), c.get("decision", ""))
+            rows.append([label if i == 0 else "", cap if i == 0 else "", str(c.get("rank") or "—"),
+                         c.get("agent_id", ""), str(c.get("version", "")),
+                         mark.get(gates.get("granted"), "?"), mark.get(gates.get("released"), "?"),
+                         mark.get(gates.get("online"), "?"), "—" if acc is None else str(acc), decision])
+        if step.get("unfilled"):
+            rows.append(["", "", "", "", "", "", "", "", "", f"空缺：{step['unfilled']}"])
+        if step.get("model_overruled"):
+            rows.append(["", "", "", "", "", "", "", "", "", "模型的选择与规则不同，按规则"])
+    locked = [f"{n.get('step') or n.get('id')} → {n.get('agent_id')} {n.get('version', '')}".rstrip()
+              for r in plan.get("rows") or [] for n in r.get("nodes") or [] if n.get("version")]
+    out = "\n".join(head) + "\n\n" + table(
+        ["步骤", "能力", "名次", "候选", "版本", "开通", "发布", "在线", "验收", "结论"], rows)
+    if locked:
+        out += "\n\n锁定版本：" + "；".join(locked)
+    return out
+
+
+def fetch_selection(service: str, plan_id: str) -> tuple[dict, dict]:
+    s = session()
+    base = service.rstrip("/") + "/api"
+    r = s.get(f"{base}/plans/{plan_id}", timeout=10)
+    r.raise_for_status()
+    plan = r.json()
+    sid = plan.get("selection_id")
+    if not sid:
+        raise LookupError("这张编排图没有选人记录（旧的六工位流程）")
+    r = s.get(f"{base}/selections/{sid}", timeout=10)
+    r.raise_for_status()
+    return plan, r.json()
+
+
+def people_names(sec: dict, ids: set[str], display: dict[str, str]) -> dict[str, str]:
+    """Keycloak user id -> '王敏 wangmin' (display names from demo_users.json; service accounts -> '服务账号').
+    Ids Keycloak does not know are left out (shown shortened)."""
+    kc = kc_admin(sec)
+    out = {}
+    for uid in ids:
+        try:
+            name = kc("GET", f"/users/{uid}").get("username", "")
+        except RuntimeError:
+            continue
+        out[uid] = "服务账号" if name.startswith("service-account-") else f"{display.get(name, '')} {name}".strip()
+    return out
+
+
+def cmd_audit(args: argparse.Namespace) -> None:
+    sec = load("secrets.json")
+    spec = json.loads(DEMO_USERS.read_text(encoding="utf-8"))
+    role_names = {rid: r["name"] for rid, r in spec["roles"].items()} | {EXECUTOR_ROLE: "服务调用"}
+    user_id = ""
+    if args.user:
+        found = kc_admin(sec)("GET", "/users", username=args.user, exact="true")
+        if not found:
+            raise SystemExit(f"Keycloak 里没有用户 {args.user}")
+        user_id = found[0]["id"]
+    if args.plan:
+        if not PLAN_ID.match(args.plan):
+            raise SystemExit(f"plan id 应为字母数字：{args.plan!r}")
+        try:
+            plan, selection = fetch_selection(args.service, args.plan)
+            print(render_selection(plan, selection, role_names) + "\n")
+        except (requests.RequestException, LookupError, ValueError) as exc:
+            print(f"（取不到编排图 {args.plan} 的选人记录：{exc}）\n")
+    rows = fetch_audit(lambda sql, v: run_psql(args.container, sql, v), user_id, args.plan, args.limit)
+    people = people_names(sec, {r["original_user_id"] for r in rows}, {u["username"]: u["name"] for u in spec["users"]})
+    scope = "、".join(x for x in (f"用户 {args.user}" if args.user else "", f"编排图 {args.plan}" if args.plan else "")
+                     if x) or "全部"
+    print(f"授权审计（RDC authz_audit，只读）：{scope}，最近 {args.limit} 条\n")
+    print(render_audit(rows, people, role_names))
+
+
 def cmd_status(_: argparse.Namespace) -> None:
     sec = load("secrets.json")
     ep = endpoints(sec)
@@ -417,11 +597,17 @@ def main() -> None:
     lg.add_argument("user")
     lg.add_argument("--out", default="", help="login file (default .local/bus/login.json)")
     lg.add_argument("--host", default="", help="rewrite 127.0.0.1 in the token URL, as clients --host does")
+    au = sub.add_parser("audit", help="RDC authorization audit, with names and graph nodes (read-only)")
+    au.add_argument("--user", default="", help="only this login user (username)")
+    au.add_argument("--plan", default="", help="only calls of this graph; prints its selection record first")
+    au.add_argument("--limit", type=int, default=30)
+    au.add_argument("--service", default="http://127.0.0.1:18300", help="expert-bus service (for --plan)")
+    au.add_argument("--container", default="expert-bus-postgres-1", help="RDC Postgres container")
     sub.add_parser("status")
     args = p.parse_args()
     {"init": cmd_init, "identity": cmd_identity, "configure": cmd_configure, "grant": cmd_grant,
      "clients": cmd_clients, "users": cmd_users, "token": cmd_token,
-     "login": cmd_login, "status": cmd_status}[args.cmd](args)
+     "login": cmd_login, "audit": cmd_audit, "status": cmd_status}[args.cmd](args)
 
 
 if __name__ == "__main__":
