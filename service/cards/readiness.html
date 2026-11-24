@@ -7,7 +7,8 @@
 <!-- MCP App card for check_team (contracts §6), motion from docs/design/run.html.
      Gets {check_id} from the host bridge, follows GET /api/checks/{id} (+ SSE nudges):
      per-station checks, offline seat, Loop Forest local re-explore, 已替换, 仅本次 / 更新专家团
-     (apply_check), then the confirmed graph (graph.part.html). ?mock=1 replays the mockup. -->
+     (apply_check), then the confirmed graph (graph.part.html). With `steps` (contracts §9) each row is a
+     saved step whose member walks the three gates again. ?mock=1 replays the mockup. -->
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { background: transparent; }
@@ -41,6 +42,13 @@
   .sbtn { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid #d4d4d8; color: #18181b; white-space: nowrap; }
   .sbtn.pri { background: #18181b; border-color: #18181b; color: #fff; }
   .sbtn:disabled { opacity: .5; cursor: default; }
+  /* steps mode (contracts §9): rows are the saved steps; each member walks the three gates again */
+  .ready.steps .row .lb { width: var(--lbw, 30px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .rs .gt { position: absolute; left: 0; right: auto; top: 5px; display: flex; gap: 5px; opacity: 0; }
+  .row .gt i { width: 8px; height: 8px; border-radius: 50%; border: 1.3px solid #d4d4d8; position: relative; }
+  .row .gt i b { position: absolute; inset: -1.3px; border-radius: 50%; background: #22a06b; opacity: 0; }
+  .row .gt i.u b { background: #9ccfb5; }
+  .row .gt i.x b { background: #c4c4c8; }
 </style>
 </head>
 <body>
@@ -119,7 +127,7 @@ function buildRows(stations) {
     const d = document.createElement('div');
     d.className = 'row';
     d.innerHTML = `<span class="lb">${esc(s.station)}</span><span class="avs"></span><span class="nm"><span class="n1"></span><span class="n2"></span></span>
-      <span class="rs"><span class="sp"><i class="spin"></i></span><span class="okr ok2">✓ 就绪</span><span class="chg warn">已变更</span><span class="offr warn">离线</span><span class="rep ok2">✓ 已替换</span></span>`;
+      <span class="rs"><span class="gt"><i><b></b></i><i><b></b></i><i><b></b></i></span><span class="sp"><i class="spin"></i></span><span class="okr ok2">✓ 就绪</span><span class="chg warn">已变更</span><span class="offr warn">离线</span><span class="rep ok2">✓ 已替换</span></span>`;
     $('rows').appendChild(d);
     const sub = document.createElement('div');
     sub.className = 'sub';
@@ -132,22 +140,57 @@ function buildRows(stations) {
       d.querySelector('.avs').appendChild(img);
       return { agent_id: m.agent_id, v: m, oldImg: img, newImg: null };
     });
-    return { station: s.station, el: d, sub, members, tShow: M.t0 + 0.2 + i * 0.08 };
+    return { station: s.station, el: d, sub, members, tShow: M.t0 + 0.2 + i * 0.08, gt: d.querySelector('.gt'), dots: [...d.querySelectorAll('.gt i')] };
   });
+}
+
+// ---- steps mode (§9): the gates of the saved member (then of its replacement) light up before the row settles ----
+const GATES = [['granted', '已开通', '未开通'], ['released', '已上线', '未上线'], ['online', '在线', '不在线']];
+const gateMiss = (g) => (g ? GATES.find(([k]) => g[k] === false) || null : null);
+// the check view's saved steps (selection-shaped) and, when it has no stations, rows made from them
+const stepFor = (view, i, station) => (view.steps || []).find((s) => s.title === station) || (view.steps || [])[i] || null;
+const candOf = (step, id) => (step?.candidates || []).find((c) => c.agent_id === id) || null;
+function stationsOf(view) {
+  if (view.stations?.length || !view.steps?.length) return view.stations || [];
+  return view.steps.map((s) => {
+    const c = (s.candidates || [])[0];
+    return { station: s.title, members: c ? [{ agent_id: c.agent_id, display_name: c.display_name, avatar: c.avatar,
+      status: c.gates ? (gateMiss(c.gates) ? 'offline' : 'ready') : 'checking', replacement: null, detail: '' }] : [] };
+  });
+}
+function paintGates(r, gates) {
+  r.dots.forEach((d, k) => { const g = gates?.[GATES[k][0]]; d.className = g === false ? 'x' : g === 'unknown' ? 'u' : ''; });
+  r.gt.title = gates ? GATES.map(([k, yes, no]) => (gates[k] === false ? no : gates[k] === 'unknown' ? `${yes}（未核验）` : yes)).join(' · ') : '';
 }
 
 function stamp() { const t = Math.max(now(), M.lastEvent + 0.2); M.lastEvent = t; return t; }
 
 function ingest(view) {
   M.view = view;
-  const stations = view.stations || [];
+  const stations = stationsOf(view);
+  const steps = !!view.steps?.length;
+  if (steps && !$('ready').classList.contains('steps')) {
+    $('ready').classList.add('steps');
+    $('ready').style.setProperty('--lbw', `${Math.min(84, Math.max(30, 8 + 12 * Math.max(...stations.map((s) => [...s.station].length))))}px`);
+  }
   if (M.rows.length !== stations.length || M.rows.some((r, i) => r.station !== stations[i].station)) buildRows(stations);
   stations.forEach((s, i) => {
     const r = M.rows[i];
     (s.members || []).forEach((v, k) => { if (r.members[k]) r.members[k].v = v; });
     const st = r.members.map((m) => m.v.status);
-    if (r.tTick == null && st.length && st.every((x) => x === 'ready' || x === 'changed')) r.tTick = stamp();
-    if (r.tOff == null && st.some((x) => x === 'offline' || x === 'replaced')) r.tOff = stamp();
+    // steps mode: the gates come first, the verdict after the third has lit
+    let after = 0;
+    if (steps) {
+      const step = stepFor(view, i, r.station), first = r.members[0];
+      const own = first && candOf(step, first.agent_id);
+      if (own?.gates && r.tGate == null) { r.tGate = Math.max(stamp(), r.tShow + 0.3); r.gates = own.gates; paintGates(r, own.gates); }
+      const rep = first?.v.status === 'replaced' && first.v.replacement && candOf(step, first.v.replacement.agent_id);
+      r.repGates = rep?.gates || null;
+      r.repEv = rep?.evidence || null;
+      after = r.tGate != null ? r.tGate + 0.55 : 0;
+    }
+    if (r.tTick == null && st.length && st.every((x) => x === 'ready' || x === 'changed')) r.tTick = Math.max(stamp(), after);
+    if (r.tOff == null && st.some((x) => x === 'offline' || x === 'replaced')) r.tOff = Math.max(stamp(), after);
     if (r.tFound == null && st.some((x) => x === 'replaced') && st.every((x) => RESOLVED.has(x))) {
       r.tFound = Math.max(stamp(), r.tOff + 1.2);
       r.tSwap = r.tFound + 0.3;
@@ -174,9 +217,12 @@ function ingest(view) {
     const reps = r.members.filter((m) => m.v.status === 'replaced' && m.v.replacement);
     if (reps.length) {
       const rep = reps[0].v.replacement;
-      const why = rep.reason && rep.reason.length <= 10 ? rep.reason : ((rep.reason || '').match(/试答 \d+ 分/) || [''])[0];
+      const sc = r.repEv?.acceptance?.score;
+      const why = sc != null ? `验收 ${Math.round(sc)}` : rep.reason && rep.reason.length <= 10 ? rep.reason : ((rep.reason || '').match(/试答 \d+ 分/) || [''])[0];
       r.sub.querySelector('.t2').innerHTML = `找到 <b>${esc(rep.display_name)}</b>${rep.machine ? ' · ' + esc(rep.machine) : ''}${why ? ' · ' + esc(why) : ''}`;
     }
+    const miss = gateMiss(r.gates);
+    r.el.querySelector('.offr').textContent = miss ? miss[2] : '离线';
     const off = r.members.find((m) => m.v.status === 'offline');
     r.sub.querySelector('.t1').textContent = off && (view.state === 'done' || view.state === 'applied') ? (off.v.detail || '没有可顶替的在线专家') : 'Loop Forest 探索替代…';
   });
@@ -223,7 +269,15 @@ function render(t) {
       el.style.opacity = eo(P(t, r.tShow, r.tShow + 0.3));
       const resolved = (r.tTick != null && t >= r.tTick) || (r.tOff != null && t >= r.tOff);
       const sp = el.querySelector('.rs .sp');
-      sp.style.opacity = t > r.tShow + 0.1 && !resolved ? 1 : 0;
+      sp.style.opacity = t > r.tShow + 0.1 && !resolved && (r.tGate == null || t < r.tGate) ? 1 : 0;
+      if (r.tGate != null) {
+        // the member's gates; after the swap, the replacement's light up again
+        const swapAt = r.tSwap != null && r.repGates ? r.tSwap : null;
+        if (swapAt != null && t >= swapAt && !r.repainted) { r.repainted = true; paintGates(r, r.repGates); }
+        const t0 = swapAt != null && t >= swapAt ? swapAt : r.tGate;
+        set(r.gt, eo(P(t, r.tGate, r.tGate + 0.2)), '');
+        r.dots.forEach((d, k) => { const l = eo(P(t, t0 + 0.12 + 0.14 * k, t0 + 0.3 + 0.14 * k)); set(d.firstChild, l, `scale(${0.4 + 0.6 * l})`); });
+      }
       sp.querySelector('.spin').style.transform = `rotate(${t * 400}deg)`;
       const ticked = r.tTick != null && t >= r.tTick;
       const changed = r.members.some((m) => m.v.status === 'changed');
