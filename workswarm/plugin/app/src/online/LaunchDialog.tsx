@@ -86,7 +86,7 @@ export function LaunchDialog({ store, onClose }: { store: Store; onClose: () => 
             </button>
             {menu && <div className="menu">{experts.map((x) => (
               <button key={x.agent_id} className={x.agent_id === agent ? "on" : ""} onClick={() => { setAgent(x.agent_id); setMenu(false); }}>
-                <img src={avatarUrl(x.avatar)} alt="" /><b>{x.display_name}</b><span className="num">{x.online}/{x.total} 在线</span>
+                <img src={avatarUrl(x.avatar)} alt="" /><b>{x.display_name}</b>{x.version && <span>{shortVersion(x.version)}</span>}<span className="num">{x.online}/{x.total} 在线</span>
               </button>
             ))}</div>}
           </div>
