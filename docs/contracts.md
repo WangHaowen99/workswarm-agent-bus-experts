@@ -223,3 +223,91 @@ record = 有正式结果时 {instance, machine, model, elapsed_s, attempt, reuse
 - **WorkSwarm 侧用谁的令牌**（`workswarm/provider/agentbus_harness/a2a.py`）：设了 `AGENTBUS_USER_LOGIN`（`busctl.py login <用户名>` 写的登录文件：`token_url, client_id, refresh_token, username, user_id`，权限 600）时，成员调用专家带这个人的令牌，`X-User-ID` 取令牌的 `sub`；令牌提前 30 秒刷新，换下来的刷新令牌写回文件；登录失效报 `LOGIN_EXPIRED`，**不退回服务账号**。没设时照旧用服务账号（第 7 节），这时需要按人给数据的专家会在 Gateway 被拒（`CALLER_NOT_AUTHORIZED`）。`workswarm/env/start.sh` 在 `.local/bus/login.json` 存在时自动导出它。
 - **一个 WorkSwarm 一个人**：登录文件按 WorkSwarm 实例配置，适合个人版（源码运行、单用户）。企业版一个实例服务多人，要按会话取发起人的令牌：WorkSwarm 企业版每条用户请求带 `X-User-Token`，但成员常驻、只拿得到被拉起时的上下文快照，后端也不续期这个令牌，需要在 WorkSwarm 里按会话登记最新令牌再给成员读，未做。
 - **验证**：`bus/smoke_identity.py` 在真实总线上跑 8 种情况（三个用户经 Gateway、服务账号冒充、服务账号自身、三种绕过 Gateway 直连专家）；`workswarm/provider/tests/integration/test_real_user_login.py` 用真实成员插件和登录文件跑王敏、李强、实习生和服务账号。
+
+## 9. 选专家的规约与动态编排（2026-11-24 起）
+
+目标：任务按难易拆成几步，每一步按同一套规则选专家；规则只认平台测到的证据，模型只写理由；每次选人留记录，能重跑复查。未写到的行为沿用前面各节。
+
+### 9.1 能力目录（`service/capabilities.json`，平台维护）
+
+```json
+{"version": "2026-11-24", "capabilities": [
+ {"id": "customer.overdue@1", "name": "查逾期客户", "kind": "data", "owner": "数据管理部", "family": "customer-data"},
+ {"id": "customer.profile@1", "name": "查客户资料", "kind": "data", "owner": "数据管理部", "family": "customer-data"},
+ {"id": "credit.history@1", "name": "查历史审批记录", "kind": "data", "owner": "信贷管理部", "family": "credit-records"},
+ {"id": "report.metrics@1", "name": "查经营指标", "kind": "data", "owner": "数据管理部", "family": "material"},
+ {"id": "analysis.finance@1", "name": "财务分析", "kind": "process"},
+ {"id": "analysis.risk@1", "name": "风险分析", "kind": "process"},
+ {"id": "analysis.capital@1", "name": "资本分析", "kind": "process"},
+ {"id": "chart.render@1", "name": "做图表", "kind": "process"},
+ {"id": "report.write@1", "name": "写报告", "kind": "process"},
+ {"id": "check.numeric@1", "name": "数值核验", "kind": "process", "check": true},
+ {"id": "check.citation@1", "name": "引用核验", "kind": "process", "check": true},
+ {"id": "report.edit@1", "name": "主编定稿", "kind": "process"}
+]}
+```
+
+- **能力**：平台统一定义的一项工作，`id` = `<域>.<名>@<主版本>`。
+- **两类**：`data`（取数据）只认 `family` 指定的那一族专家，不排名；`process`（加工数据）谁声明都行，按证据排名。
+- `check: true` 的能力是核验步骤：不通过时按 4.2 触发修订、复核、审阅，被修订的是核验步骤所依赖的那一步。
+
+### 9.2 名片（在第 2 节之上新增）
+
+- `skills[].id` = 能力编号，必须在目录里；`skills[].name` 用目录里的 `name`。`station:` 标签保留，只给旧的六工位流程用。
+- profile 扩展 `params` 新增：`family`（专家族，默认等于 agent_id）、`owner`（负责团队，和 `publisher` 相同）、`contact`、`max_concurrency`；版本用名片的 `version`。
+- **版本**：一族专家的第一个版本 agent_id = family；之后的主版本另行登记为 `<family>-v<主版本>`（如 `numeric-checker-v2`），显示名、头像沿用。团队里的成员名（member_name）始终是 family；编排图节点的 `agent_id` 是锁定的那一版（4.2 已支持节点 `agent_id` 与 `member` 不同）。
+- **平台核对**（服务同步 RDC 名片时做）：能力编号都在目录里；`data` 能力只能由目录指定的 family 声明；`owner`、`version` 不为空。结果放进 `GET /experts` 每项的 `review: {ok, problems:[str]}`。核对不过的专家照常列出，但不能被选。
+
+### 9.3 发起人身份
+
+- **发起人**：发出任务的人，即这个 WorkSwarm 登录的用户（第 8 节：一个 WorkSwarm 一个人）。
+- WorkSwarm 侧起一个本地 MCP 身份代理（`workswarm/env/mcp_auth_proxy.py`，`start.sh` 拉起，只监听 127.0.0.1）。WorkSwarm 配置里 expert-bus 的 MCP 地址指向它；它把请求和响应（含 SSE）原样转给服务 `/mcp`，只加一个头：`Authorization: Bearer <发起人的用户令牌>`（读 `AGENTBUS_USER_LOGIN`，用成员插件同一套续期逻辑）。没有登录文件时不加。
+- 服务拿这个令牌问 RDC 核验（做法同 `experts/expertbus_expert/caller.py`），得到 `initiator = {user_id, username, roles}`；令牌只在这次运行里用于资格判定，不落盘、不写日志。
+- 服务配置 `require_initiator`（默认 `false`）：为 `true` 时没有发起人就没有候选能过「已开通」一关；为 `false` 时「已开通」记 `unknown` 并视为通过（旧流程兼容），选人记录里写明。
+
+### 9.4 选人：三关
+
+对每一步（一项能力），候选 = 名片声明了这项能力的全部专家版本：
+
+1. **资格**，三项都过才进入下一关：
+   - `granted`：用发起人的令牌调 RDC `POST /v2/authorization/invocations:check`（`targetAgentIds=[agent_id]`），准入为允许；
+   - `released`：名片核对通过（9.2），并且有验收成绩、`score ≥ 60`；
+   - `online`：至少一个在线实例。
+2. **证据**（只读，平台测得）：
+   - `acceptance = {score, at, suite}`：验收成绩，存 `<state_dir>/acceptance.json`，键是 agent_id。`POST /api/acceptance/{agent_id}` 用该专家声明的每项能力的验收题（`service/trials.json` 按能力编号取，没有题的能力记 60 分「无标准答案」）、以服务账号经 Gateway 调用、按 `trials.py` 的规则判分后写入。发布新版本后跑一次，选人时不再现场考。
+   - `runs = {calls, ok, avg_s, check_pass}`：服务按 agent_id 从 4.2 的调用记录统计：`calls` 调用次数、`ok` 拿到正式结果的次数、`avg_s` 平均耗时、`check_pass` 下游核验步骤对它产出的通过率（没有核验过为 `null`）。
+3. **排名**（只对 `process` 能力）：同一族有几个版本都有资格时，只留最高版本（其余记 `superseded`）；再按 `acceptance.score` 降序 → `check_pass` 降序（`null` 排后）→ `ok/calls` 降序 → `avg_s` 升序 → `agent_id` 升序，取第一名。**负载不参与**。`data` 能力：取指定 family 有资格的最高版本，不排名；没有就这一步 `unfilled`，原因写清。
+
+招募官（Loop Forest）按步分支，每个分支向服务取这一步的候选、三关结果和排名（`POST /api/selections/{run_id}/steps/{key}/rank`），只能写 `reason`。决定以规则为准；模型给的选择与规则不同时，记录里标 `model_overruled: true`。招募官不在时，服务内置的探索器走同样的规则，理由用模板句。
+
+### 9.5 选人记录
+
+- `GET /api/selections/{selection_id}`，`selection_id` = 探索的 `run_id` 或就绪检查的 `check_id`；存 `<state_dir>/selections/<selection_id>.json`，写法同 4.2（先写临时文件再改名）。
+- 结构：
+
+```
+{selection_id, kind:"explore"|"check", at, goal, catalog_version,
+ initiator:{user_id, username, roles}|null, require_initiator,
+ steps:[{key, title, capability, kind, depends_on, duty,
+         candidates:[{agent_id, family, version, display_name, avatar,
+                      gates:{granted:true|false|"unknown", released:bool, online:bool},
+                      evidence:{acceptance:{score, at, suite}|null, runs:{calls, ok, avg_s, check_pass}},
+                      rank:int|null, decision:"chosen"|"rejected"|"superseded"|"ineligible", reason}],
+         chosen:{agent_id, family, version, display_name, avatar}|null, unfilled:str|null,
+         model_reason:str|null, model_overruled:bool}]}
+```
+
+- `POST /api/selections/{selection_id}/replay` 用记录里的候选快照（三关结果、证据）重算排名 → `{same:bool, diff:[...]}`。
+- 编排图视图（4.2）新增 `selection_id`；节点新增 `version`、`capability`、`step`。
+
+### 9.6 按难易拆步骤
+
+- MCP `explore_team(goal, steps?)`：`steps = [{key, title, capability, depends_on:[key], duty}]`，1～12 步，`key` 是 `[a-z][a-z0-9-]{0,23}`，依赖无环，`capability` 在目录里。不给 `steps` 时走旧的六工位流程（年报）。
+- 拆法写进工具说明（团队负责人照做）：只要一项能力的任务只拆一步；要几个专业的，先取数据，再加工（能并行的不互相依赖），再写，最后核验；核验步骤用 `check` 能力，依赖被核验的那一步；`duty` 写这一步要交什么。
+- 编排图按步骤生成：一步一行（`key`、`label` = `title`），按依赖排序；有核验步骤时在后面加修订、复核、审阅三条条件行（同 4.2）。节点号 = `<step key>-<member>`。`start_plan` 的任务一步一个，`content` = `duty` + 用户原话。
+- `wait_team` 的 `roster` 每项增加 `step`、`capability`、`version`；保存专家团时连同 `steps` 一起保存，就绪检查按保存的步骤逐步重走三关。
+
+### 9.7 调用和审计关联
+
+- 成员插件每次调用在 A2A message 里带 `contextId = "eb-<plan_id>-<node_id>-<attempt>"`。Gateway 把它记为审计的 `conversation_id`（`authz_audit` 表）。
+- `bus/busctl.py audit [--user 用户名] [--plan plan_id] [--limit N]`：只读查询 RDC 的 `authz_audit`，把 `user_id` 换成用户名，按时间列出：时间、人、专家、角色、放行/拒绝（原因码）、关联的编排图节点；带 `--plan` 时先打印这张图的选人记录摘要（每步候选、名次、选中谁、锁定版本）。
