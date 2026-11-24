@@ -409,6 +409,7 @@ SELECT coalesce(json_agg(t ORDER BY t.id), '[]'::json) FROM (
     AND (record_type = 'TARGET' OR (record_type = 'IDENTITY' AND decision <> 'ALLOW'))
     AND (:'uid' = '' OR original_user_id = :'uid')
     AND (:'prefix' = '' OR starts_with(conversation_id, :'prefix'))
+    AND current_agent IS DISTINCT FROM :'probe'
   ORDER BY id DESC LIMIT :limit
 ) t;
 """
@@ -450,11 +451,17 @@ def run_psql(container: str, sql: str, variables: dict[str, str]) -> str:
     return res.stdout.strip()
 
 
+# The service verifies an initiator's token by asking RDC about an expert that never exists (initiator.py
+# PROBE_TARGET); RDC records that check as a refused selection, which is not a decision about anybody's expert.
+INITIATOR_PROBE = "expert-bus-initiator-probe"
+
+
 def fetch_audit(query: Callable[[str, dict[str, str]], str], user_id: str = "", plan: str = "",
                 limit: int = 30) -> list[dict]:
-    """Audit rows, oldest first: every target decision, plus identity checks that did not pass."""
+    """Audit rows, oldest first: every target decision, plus identity checks that did not pass; never the
+    service's token probe. No ``user_id``: every user."""
     out = query(AUDIT_SQL, {"tenant": TENANT, "uid": user_id, "prefix": f"eb-{plan}-" if plan else "",
-                            "limit": str(int(limit))})
+                            "probe": INITIATOR_PROBE, "limit": str(int(limit))})
     return json.loads(out[out.index("["):]) if "[" in out else []  # json_agg may span lines
 
 

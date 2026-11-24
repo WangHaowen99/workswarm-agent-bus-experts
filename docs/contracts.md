@@ -334,4 +334,4 @@ record = 有正式结果时 {instance, machine, model, elapsed_s, attempt, reuse
 ### 9.7 调用和审计关联
 
 - 成员插件每次调用在 A2A message 里带 `contextId = "eb-<plan_id>-<node_id>-<attempt>"`。Gateway 把它记为审计的 `conversation_id`（`authz_audit` 表）。
-- `bus/busctl.py audit [--user 用户名] [--plan plan_id] [--limit N]`：只读查询 RDC 的 `authz_audit`，把 `user_id` 换成用户名，按时间列出：时间、人、专家、角色、放行/拒绝（原因码）、关联的编排图节点；带 `--plan` 时先打印这张图的选人记录摘要（每步候选、名次、选中谁、锁定版本）。
+- `bus/busctl.py audit [--user 用户名] [--plan plan_id] [--limit N]`：只读查询 RDC 的 `authz_audit`，把 `user_id` 换成用户名，按时间列出：时间、人、专家、角色、放行/拒绝（原因码）、关联的编排图节点；带 `--plan` 时先打印这张图的选人记录摘要（每步候选、名次、选中谁、锁定版本）。不带 `--user` 时列全部用户。服务核验发起人令牌时问的探测目标（`expert-bus-initiator-probe`，从不登记，RDC 记为一次被拒的选人）不列出。

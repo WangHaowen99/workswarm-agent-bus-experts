@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -36,9 +37,14 @@ def test_fetch_audit_passes_values_as_psql_variables_and_reads_multiline_json():
 
     assert busctl.fetch_audit(query, user_id=WANGMIN, plan="g1a2b3c", limit=5) == [{"id": 1}, {"id": 2}]
     sql, variables = seen[0]
-    assert variables == {"tenant": "expert-bus", "uid": WANGMIN, "prefix": "eb-g1a2b3c-", "limit": "5"}
+    assert variables == {"tenant": "expert-bus", "uid": WANGMIN, "prefix": "eb-g1a2b3c-",
+                         "probe": "expert-bus-initiator-probe", "limit": "5"}
     assert WANGMIN not in sql and "g1a2b3c" not in sql            # never pasted into the statement
     assert "default_transaction_read_only = on" in sql and ":'uid'" in sql and ":'prefix'" in sql
+    # the service's token probe is not a selection: left out (initiator.py PROBE_TARGET)
+    assert "current_agent IS DISTINCT FROM :'probe'" in sql and "initiator-probe" not in sql
+    service = Path(__file__).resolve().parents[2] / "service" / "expertbus_service" / "initiator.py"
+    assert f'PROBE_TARGET = "{busctl.INITIATOR_PROBE}"' in service.read_text(encoding="utf-8")
     assert busctl.fetch_audit(lambda s, v: "", "", "", 3) == []
 
 
@@ -144,7 +150,8 @@ def test_audit_command_prints_the_selection_then_the_rows_and_no_secret(monkeypa
                                         container="pg"))
     out = capsys.readouterr().out
     assert gets == ["http://svc:1/api/plans/g1a2b3c", "http://svc:1/api/selections/r-42"]
-    assert queries == [{"tenant": "expert-bus", "uid": WANGMIN, "prefix": "eb-g1a2b3c-", "limit": "10"}]
+    assert queries == [{"tenant": "expert-bus", "uid": WANGMIN, "prefix": "eb-g1a2b3c-",
+                        "probe": "expert-bus-initiator-probe", "limit": "10"}]
     assert out.index("选人记录") < out.index("授权审计") and "王敏 wangmin" in out
     assert "g1a2b3c · history-credit-records #1" in out and secret not in out and "Bearer" not in out
 
