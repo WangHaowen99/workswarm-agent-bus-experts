@@ -1,4 +1,4 @@
-"""Saved expert teams (contracts §4 /teams), persisted as one JSON file."""
+"""Saved expert teams (contracts §4 /teams, §9.6), persisted as one JSON file."""
 from __future__ import annotations
 
 import json
@@ -9,6 +9,20 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .config import iso
+
+STEP_KEYS = ("key", "title", "capability", "kind", "depends_on", "duty")
+CHOSEN_KEYS = ("agent_id", "family", "version", "display_name", "avatar")
+
+
+def team_steps(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What a saved team keeps of its selection's steps: each step and who took it at which version.
+    Candidates and evidence stay in the selection record; the readiness check selects again."""
+    out = []
+    for st in steps:
+        ch = st.get("chosen")
+        out.append({**{k: st.get(k) for k in STEP_KEYS},
+                    "chosen": {k: ch.get(k) for k in CHOSEN_KEYS} if isinstance(ch, dict) else None})
+    return out
 
 
 class TeamStore:
@@ -48,9 +62,13 @@ class TeamStore:
             return self.teams[ref[3:]]
         return next((t for t in self.list() if t.get("name") == ref), None)
 
-    def create(self, name: str, description: str, stations: list[dict[str, Any]], **extra: Any) -> dict[str, Any]:
+    def create(self, name: str, description: str, stations: list[dict[str, Any]],
+               steps: list[dict[str, Any]] | None = None, **extra: Any) -> dict[str, Any]:
+        """``steps``: the selection's steps (§9.5) when the team was explored step by step."""
         team = {"id": "team-" + uuid.uuid4().hex[:8], "name": name, "description": description,
                 "created_at": iso(time.time()), "source": "loop-forest", "stations": stations, **extra}
+        if steps:
+            team["steps"] = team_steps(steps)
         with self._lock:
             self.teams[team["id"]] = team
             self._flush()
