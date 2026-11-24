@@ -27,11 +27,15 @@ class Settings:
     cards_dir: Path = SERVICE_ROOT / "cards"
     experts_dir: Path = DEMO_ROOT / "experts"
     trials_path: Path = SERVICE_ROOT / "trials.json"
+    capabilities_path: Path = SERVICE_ROOT / "capabilities.json"
     recruiter_url: str = "http://127.0.0.1:18310"
     poll_interval: float = 2.0
     heartbeat_interval: float = 8.0
     node_timeout: float = 10.0
     pace: float = 1.0  # multiplies explore/check animation delays; 0 in tests
+    # contracts §9.3: true = without an initiator no candidate passes the "granted" gate;
+    # false = "granted" is recorded as "unknown" and passes (the old flows keep working)
+    require_initiator: bool = False
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -45,4 +49,5 @@ class Settings:
             state_dir=Path(os.environ.get("EXPERT_BUS_STATE", DEMO_ROOT / ".local/service")),
             recruiter_url=os.environ.get("EXPERT_BUS_RECRUITER", "http://127.0.0.1:18310"),
             pace=float(os.environ.get("EXPERT_BUS_PACE", "1.0")),
+            require_initiator=os.environ.get("EXPERT_BUS_REQUIRE_INITIATOR", "").strip().lower() in ("1", "true", "yes"),
         )
