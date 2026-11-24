@@ -49,8 +49,9 @@ export function LaunchDialog({ store, onClose }: { store: Store; onClose: () => 
       } else {
         if (!url.trim()) return;
         const r = await store.api.connect(url.trim());
+        // 新接入的专家还不在列表里：先刷新，提示才能用它的显示名
+        await store.reload();
         store.toast(`${store.expert(r.agent_id)?.display_name ?? r.agent_id}已连接`);
-        void store.reload();
       }
       close();
     } catch (err) {
