@@ -1,0 +1,104 @@
+{
+ "kind": "explore",
+ "id": "run-overdue1",
+ "goal": "列出本分行逾期 30 天以上的对公客户",
+ "explorer": "built-in",
+ "report_title": "逾期客户名单",
+ "selection": {
+  "at": "2026-11-24T09:12:41.300+08:00",
+  "catalog_version": "2026-11-24",
+  "initiator": null,
+  "require_initiator": false,
+  "steps": [
+   {
+    "key": "overdue",
+    "title": "查逾期客户",
+    "capability": "customer.overdue@1",
+    "kind": "data",
+    "depends_on": [],
+    "duty": "本分行逾期 30 天以上的对公客户名单",
+    "candidates": [
+     {
+      "agent_id": "customer-data",
+      "family": "customer-data",
+      "version": "1.0",
+      "display_name": "客户资料专家",
+      "avatar": "Team-2",
+      "gates": {
+       "granted": "unknown",
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 95,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "customer.overdue@1 验收题"
+       },
+       "runs": {
+        "calls": 64,
+        "ok": 63,
+        "avg_s": 6.2,
+        "check_pass": null
+       }
+      },
+      "rank": null,
+      "decision": "chosen",
+      "reason": "数据管理部指定"
+     }
+    ],
+    "chosen": {
+     "agent_id": "customer-data",
+     "family": "customer-data",
+     "version": "1.0",
+     "display_name": "客户资料专家",
+     "avatar": "Team-2"
+    },
+    "unfilled": null,
+    "model_reason": null,
+    "model_overruled": false
+   }
+  ]
+ },
+ "plan": {
+  "state": "proposed",
+  "paused": false,
+  "goal": "列出本分行逾期 30 天以上的对公客户",
+  "confirmed_at": null,
+  "rows": [
+   {
+    "key": "overdue",
+    "label": "查逾期客户",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "overdue-customer-data",
+      "member": "customer-data",
+      "agent_id": "customer-data",
+      "display_name": "客户资料专家",
+      "avatar": "Team-2",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "查逾期客户：本分行逾期 30 天以上的对公客户名单",
+      "inputs": [],
+      "replacement": null,
+      "version": "1.0",
+      "capability": "customer.overdue@1",
+      "step": "overdue"
+     }
+    ]
+   }
+  ],
+  "taken": {
+   "fail": false,
+   "pass": false,
+   "refail": false,
+   "repass": false
+  },
+  "review": null,
+  "report": null
+ }
+}

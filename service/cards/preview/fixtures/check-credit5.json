@@ -1,0 +1,606 @@
+{
+ "kind": "check",
+ "id": "chk-credit5",
+ "goal": "对华东精工做授信调查",
+ "team_id": "team-credit",
+ "team_name": "授信调查团",
+ "report_title": "华东精工授信调查报告",
+ "check_steps": [
+  "verify"
+ ],
+ "stations": [
+  {
+   "station": "查客户资料",
+   "members": [
+    {
+     "agent_id": "customer-data",
+     "display_name": "客户资料专家",
+     "avatar": "Team-2",
+     "status": "ready",
+     "replacement": null,
+     "detail": ""
+    }
+   ]
+  },
+  {
+   "station": "财务分析",
+   "members": [
+    {
+     "agent_id": "fin-insight",
+     "display_name": "财务洞察专家",
+     "avatar": "Team-4",
+     "status": "replaced",
+     "replacement": {
+      "agent_id": "finance-analyst",
+      "display_name": "财务分析专家",
+      "avatar": "Team-5",
+      "machine": "sz-03",
+      "reason": "唯一过三关：验收 93，核验通过 95%"
+     },
+     "detail": ""
+    }
+   ]
+  },
+  {
+   "station": "风险分析",
+   "members": [
+    {
+     "agent_id": "risk-analyst",
+     "display_name": "风险分析专家",
+     "avatar": "Team-6",
+     "status": "ready",
+     "replacement": null,
+     "detail": ""
+    }
+   ]
+  },
+  {
+   "station": "写报告",
+   "members": [
+    {
+     "agent_id": "writer",
+     "display_name": "写作专家",
+     "avatar": "Team-3",
+     "status": "ready",
+     "replacement": null,
+     "detail": ""
+    }
+   ]
+  },
+  {
+   "station": "核验",
+   "members": [
+    {
+     "agent_id": "numeric-checker-v2",
+     "display_name": "数值核验员",
+     "avatar": "Team-6",
+     "status": "ready",
+     "replacement": null,
+     "detail": ""
+    }
+   ]
+  }
+ ],
+ "selection": {
+  "at": "2026-11-24T14:05:12.008+08:00",
+  "catalog_version": "2026-11-24",
+  "initiator": {
+   "user_id": "u-7f3a91",
+   "username": "liqiang",
+   "roles": [
+    "risk-manager"
+   ]
+  },
+  "require_initiator": true,
+  "steps": [
+   {
+    "key": "profile",
+    "title": "查客户资料",
+    "capability": "customer.profile@1",
+    "kind": "data",
+    "depends_on": [],
+    "duty": "华东精工的工商信息、股东结构与授信台账",
+    "candidates": [
+     {
+      "agent_id": "customer-data",
+      "family": "customer-data",
+      "version": "1.0",
+      "display_name": "客户资料专家",
+      "avatar": "Team-2",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 95,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "customer.profile@1 验收题"
+       },
+       "runs": {
+        "calls": 64,
+        "ok": 63,
+        "avg_s": 6.2,
+        "check_pass": null
+       }
+      },
+      "rank": null,
+      "decision": "chosen",
+      "reason": "数据管理部指定"
+     }
+    ],
+    "chosen": {
+     "agent_id": "customer-data",
+     "family": "customer-data",
+     "version": "1.0",
+     "display_name": "客户资料专家",
+     "avatar": "Team-2"
+    },
+    "unfilled": null,
+    "model_reason": null,
+    "model_overruled": false
+   },
+   {
+    "key": "finance",
+    "title": "财务分析",
+    "capability": "analysis.finance@1",
+    "kind": "process",
+    "depends_on": [
+     "profile"
+    ],
+    "duty": "近三年盈利、偿债与现金流",
+    "candidates": [
+     {
+      "agent_id": "fin-insight",
+      "family": "fin-insight",
+      "version": "1.0",
+      "display_name": "财务洞察专家",
+      "avatar": "Team-4",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": false
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 90,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "analysis.finance@1 验收题"
+       },
+       "runs": {
+        "calls": 27,
+        "ok": 26,
+        "avg_s": 44.1,
+        "check_pass": 0.94
+       }
+      },
+      "rank": null,
+      "decision": "ineligible",
+      "reason": "没有在线实例"
+     },
+     {
+      "agent_id": "finance-analyst",
+      "family": "finance-analyst",
+      "version": "1.0",
+      "display_name": "财务分析专家",
+      "avatar": "Team-5",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 93,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "analysis.finance@1 验收题"
+       },
+       "runs": {
+        "calls": 41,
+        "ok": 40,
+        "avg_s": 51.9,
+        "check_pass": 0.95
+       }
+      },
+      "rank": 1,
+      "decision": "chosen",
+      "reason": "唯一过三关：验收 93，核验通过 95%"
+     }
+    ],
+    "chosen": {
+     "agent_id": "finance-analyst",
+     "family": "finance-analyst",
+     "version": "1.0",
+     "display_name": "财务分析专家",
+     "avatar": "Team-5"
+    },
+    "unfilled": null,
+    "model_reason": "财务洞察专家已下线；财务分析专家验收 93、核验通过 95%",
+    "model_overruled": false
+   },
+   {
+    "key": "risk",
+    "title": "风险分析",
+    "capability": "analysis.risk@1",
+    "kind": "process",
+    "depends_on": [
+     "profile"
+    ],
+    "duty": "行业、担保与关联方风险",
+    "candidates": [
+     {
+      "agent_id": "risk-analyst",
+      "family": "risk-analyst",
+      "version": "1.0",
+      "display_name": "风险分析专家",
+      "avatar": "Team-6",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 88,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "analysis.risk@1 验收题"
+       },
+       "runs": {
+        "calls": 31,
+        "ok": 30,
+        "avg_s": 47.1,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 1,
+      "decision": "chosen",
+      "reason": "唯一过三关：验收 88，核验通过 90%"
+     }
+    ],
+    "chosen": {
+     "agent_id": "risk-analyst",
+     "family": "risk-analyst",
+     "version": "1.0",
+     "display_name": "风险分析专家",
+     "avatar": "Team-6"
+    },
+    "unfilled": null,
+    "model_reason": null,
+    "model_overruled": false
+   },
+   {
+    "key": "write",
+    "title": "写报告",
+    "capability": "report.write@1",
+    "kind": "process",
+    "depends_on": [
+     "finance",
+     "risk"
+    ],
+    "duty": "授信调查报告初稿",
+    "candidates": [
+     {
+      "agent_id": "writer",
+      "family": "writer",
+      "version": "1.2",
+      "display_name": "写作专家",
+      "avatar": "Team-3",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 92,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "report.write@1 验收题"
+       },
+       "runs": {
+        "calls": 58,
+        "ok": 57,
+        "avg_s": 71.4,
+        "check_pass": 0.96
+       }
+      },
+      "rank": 1,
+      "decision": "chosen",
+      "reason": "验收 92，核验通过 96%，排第一"
+     }
+    ],
+    "chosen": {
+     "agent_id": "writer",
+     "family": "writer",
+     "version": "1.2",
+     "display_name": "写作专家",
+     "avatar": "Team-3"
+    },
+    "unfilled": null,
+    "model_reason": null,
+    "model_overruled": false
+   },
+   {
+    "key": "verify",
+    "title": "核验",
+    "capability": "check.numeric@1",
+    "kind": "process",
+    "depends_on": [
+     "write"
+    ],
+    "duty": "复算报告里的数值与比率",
+    "candidates": [
+     {
+      "agent_id": "numeric-checker-v2",
+      "family": "numeric-checker",
+      "version": "2.0",
+      "display_name": "数值核验员",
+      "avatar": "Team-6",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 94,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "check.numeric@1 验收题"
+       },
+       "runs": {
+        "calls": 12,
+        "ok": 12,
+        "avg_s": 10.8,
+        "check_pass": null
+       }
+      },
+      "rank": 1,
+      "decision": "chosen",
+      "reason": "最高版本，验收 94"
+     }
+    ],
+    "chosen": {
+     "agent_id": "numeric-checker-v2",
+     "family": "numeric-checker",
+     "version": "2.0",
+     "display_name": "数值核验员",
+     "avatar": "Team-6"
+    },
+    "unfilled": null,
+    "model_reason": null,
+    "model_overruled": false
+   }
+  ]
+ },
+ "plan": {
+  "state": "proposed",
+  "paused": false,
+  "goal": "对华东精工做授信调查",
+  "confirmed_at": null,
+  "rows": [
+   {
+    "key": "profile",
+    "label": "查客户资料",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "profile-customer-data",
+      "member": "customer-data",
+      "agent_id": "customer-data",
+      "display_name": "客户资料专家",
+      "avatar": "Team-2",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "查客户资料：华东精工的工商信息、股东结构与授信台账",
+      "inputs": [],
+      "replacement": null,
+      "version": "1.0",
+      "capability": "customer.profile@1",
+      "step": "profile"
+     }
+    ]
+   },
+   {
+    "key": "finance",
+    "label": "财务分析",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "finance-finance-analyst",
+      "member": "finance-analyst",
+      "agent_id": "finance-analyst",
+      "display_name": "财务分析专家",
+      "avatar": "Team-5",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "财务分析：近三年盈利、偿债与现金流",
+      "inputs": [
+       "profile-customer-data"
+      ],
+      "replacement": null,
+      "version": "1.0",
+      "capability": "analysis.finance@1",
+      "step": "finance"
+     }
+    ]
+   },
+   {
+    "key": "risk",
+    "label": "风险分析",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "risk-risk-analyst",
+      "member": "risk-analyst",
+      "agent_id": "risk-analyst",
+      "display_name": "风险分析专家",
+      "avatar": "Team-6",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "风险分析：行业、担保与关联方风险",
+      "inputs": [
+       "profile-customer-data"
+      ],
+      "replacement": null,
+      "version": "1.0",
+      "capability": "analysis.risk@1",
+      "step": "risk"
+     }
+    ]
+   },
+   {
+    "key": "write",
+    "label": "写报告",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "write-writer",
+      "member": "writer",
+      "agent_id": "writer",
+      "display_name": "写作专家",
+      "avatar": "Team-3",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "写报告：授信调查报告初稿",
+      "inputs": [
+       "finance-finance-analyst",
+       "risk-risk-analyst"
+      ],
+      "replacement": null,
+      "version": "1.2",
+      "capability": "report.write@1",
+      "step": "write"
+     }
+    ]
+   },
+   {
+    "key": "verify",
+    "label": "核验",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "verify-numeric-checker",
+      "member": "numeric-checker",
+      "agent_id": "numeric-checker-v2",
+      "display_name": "数值核验员",
+      "avatar": "Team-6",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "核验：复算报告里的数值与比率",
+      "inputs": [
+       "write-writer"
+      ],
+      "replacement": null,
+      "version": "2.0",
+      "capability": "check.numeric@1",
+      "step": "verify"
+     }
+    ]
+   },
+   {
+    "key": "revise",
+    "label": "修订",
+    "cond": true,
+    "active": false,
+    "nodes": [
+     {
+      "id": "revise-writer",
+      "member": "writer",
+      "agent_id": "writer",
+      "display_name": "写作专家",
+      "avatar": "Team-3",
+      "state": "pending",
+      "active": false,
+      "issues": null,
+      "online": 1,
+      "title": "修订：按核验意见改稿",
+      "inputs": [
+       "verify-numeric-checker"
+      ],
+      "replacement": null,
+      "version": "1.2",
+      "capability": "report.write@1",
+      "step": "write"
+     }
+    ]
+   },
+   {
+    "key": "recheck",
+    "label": "复核",
+    "cond": true,
+    "active": false,
+    "nodes": [
+     {
+      "id": "recheck-numeric-checker",
+      "member": "numeric-checker",
+      "agent_id": "numeric-checker-v2",
+      "display_name": "数值核验员",
+      "avatar": "Team-6",
+      "state": "pending",
+      "active": false,
+      "issues": null,
+      "online": 1,
+      "title": "复核：复算报告里的数值与比率",
+      "inputs": [
+       "revise-writer"
+      ],
+      "replacement": null,
+      "version": "2.0",
+      "capability": "check.numeric@1",
+      "step": "verify"
+     }
+    ]
+   },
+   {
+    "key": "review",
+    "label": "审阅",
+    "cond": true,
+    "active": false,
+    "nodes": [
+     {
+      "id": "review",
+      "member": "user",
+      "agent_id": "user",
+      "display_name": "你",
+      "avatar": "",
+      "state": "pending",
+      "active": false,
+      "issues": null,
+      "online": null,
+      "title": "审阅",
+      "inputs": [
+       "recheck-numeric-checker"
+      ],
+      "replacement": null,
+      "version": null,
+      "capability": null,
+      "step": null
+     }
+    ]
+   }
+  ],
+  "taken": {
+   "fail": false,
+   "pass": false,
+   "refail": false,
+   "repass": false
+  },
+  "review": null,
+  "report": null
+ }
+}

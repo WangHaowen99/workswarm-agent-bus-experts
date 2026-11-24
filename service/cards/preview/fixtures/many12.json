@@ -1,0 +1,1259 @@
+{
+ "kind": "explore",
+ "id": "run-many12",
+ "goal": "十二步的长任务",
+ "gap": 0.8,
+ "report_title": "长任务交付件",
+ "selection": {
+  "at": "2026-11-24T16:00:00.000+08:00",
+  "catalog_version": "2026-11-24",
+  "initiator": null,
+  "require_initiator": false,
+  "steps": [
+   {
+    "key": "s1",
+    "title": "查经营指标",
+    "capability": "report.metrics@1",
+    "kind": "data",
+    "depends_on": [],
+    "duty": "查经营指标",
+    "candidates": [
+     {
+      "agent_id": "material",
+      "family": "material",
+      "version": "1.0",
+      "display_name": "资料专家",
+      "avatar": "Team-3",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 80,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "report.metrics@1 验收题"
+       },
+       "runs": {
+        "calls": 20,
+        "ok": 19,
+        "avg_s": 30.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": null,
+      "decision": "chosen",
+      "reason": "数据管理部指定"
+     }
+    ],
+    "chosen": {
+     "agent_id": "material",
+     "family": "material",
+     "version": "1.0",
+     "display_name": "资料专家",
+     "avatar": "Team-3"
+    },
+    "unfilled": null,
+    "model_reason": null,
+    "model_overruled": false
+   },
+   {
+    "key": "s2",
+    "title": "查历史审批",
+    "capability": "credit.history@1",
+    "kind": "data",
+    "depends_on": [
+     "s1"
+    ],
+    "duty": "查历史审批",
+    "candidates": [
+     {
+      "agent_id": "capital-analyst",
+      "family": "capital-analyst",
+      "version": "1.0",
+      "display_name": "资本分析专家",
+      "avatar": "Team-6",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 87,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "credit.history@1 验收题"
+       },
+       "runs": {
+        "calls": 21,
+        "ok": 20,
+        "avg_s": 31.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": null,
+      "decision": "chosen",
+      "reason": "数据管理部指定"
+     }
+    ],
+    "chosen": {
+     "agent_id": "capital-analyst",
+     "family": "capital-analyst",
+     "version": "1.0",
+     "display_name": "资本分析专家",
+     "avatar": "Team-6"
+    },
+    "unfilled": null,
+    "model_reason": null,
+    "model_overruled": false
+   },
+   {
+    "key": "s3",
+    "title": "财务分析",
+    "capability": "analysis.finance@1",
+    "kind": "process",
+    "depends_on": [
+     "s2"
+    ],
+    "duty": "财务分析",
+    "candidates": [
+     {
+      "agent_id": "visualizer",
+      "family": "visualizer",
+      "version": "1.0",
+      "display_name": "可视化专家",
+      "avatar": "Team-4",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 94,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "analysis.finance@1 验收题"
+       },
+       "runs": {
+        "calls": 22,
+        "ok": 21,
+        "avg_s": 32.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 1,
+      "decision": "chosen",
+      "reason": "排第一"
+     },
+     {
+      "agent_id": "citation-checker-s2",
+      "family": "citation-checker-s2",
+      "version": "1.0",
+      "display_name": "引用核验员",
+      "avatar": "Team-5",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 84,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "analysis.finance@1 验收题"
+       },
+       "runs": {
+        "calls": 22,
+        "ok": 21,
+        "avg_s": 32.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 2,
+      "decision": "rejected",
+      "reason": "排第二"
+     },
+     {
+      "agent_id": "editor-in-chief-s2",
+      "family": "editor-in-chief-s2",
+      "version": "1.0",
+      "display_name": "主编",
+      "avatar": "Team-4",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 89,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "analysis.finance@1 验收题"
+       },
+       "runs": {
+        "calls": 22,
+        "ok": 21,
+        "avg_s": 32.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 3,
+      "decision": "rejected",
+      "reason": "排第二"
+     }
+    ],
+    "chosen": {
+     "agent_id": "visualizer",
+     "family": "visualizer",
+     "version": "1.0",
+     "display_name": "可视化专家",
+     "avatar": "Team-4"
+    },
+    "unfilled": null,
+    "model_reason": "验收与核验通过率最高",
+    "model_overruled": false
+   },
+   {
+    "key": "s4",
+    "title": "风险分析",
+    "capability": "analysis.risk@1",
+    "kind": "process",
+    "depends_on": [
+     "s3"
+    ],
+    "duty": "风险分析",
+    "candidates": [
+     {
+      "agent_id": "editor-in-chief",
+      "family": "editor-in-chief",
+      "version": "1.0",
+      "display_name": "主编",
+      "avatar": "Team-4",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 86,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "analysis.risk@1 验收题"
+       },
+       "runs": {
+        "calls": 23,
+        "ok": 22,
+        "avg_s": 33.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 1,
+      "decision": "chosen",
+      "reason": "排第一"
+     }
+    ],
+    "chosen": {
+     "agent_id": "editor-in-chief",
+     "family": "editor-in-chief",
+     "version": "1.0",
+     "display_name": "主编",
+     "avatar": "Team-4"
+    },
+    "unfilled": null,
+    "model_reason": "验收与核验通过率最高",
+    "model_overruled": false
+   },
+   {
+    "key": "s5",
+    "title": "资本分析",
+    "capability": "analysis.capital@1",
+    "kind": "process",
+    "depends_on": [
+     "s4"
+    ],
+    "duty": "资本分析",
+    "candidates": [
+     {
+      "agent_id": "fin-insight",
+      "family": "fin-insight",
+      "version": "1.0",
+      "display_name": "财务洞察专家",
+      "avatar": "Team-4",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 93,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "analysis.capital@1 验收题"
+       },
+       "runs": {
+        "calls": 24,
+        "ok": 23,
+        "avg_s": 34.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 1,
+      "decision": "chosen",
+      "reason": "排第一"
+     },
+     {
+      "agent_id": "material-s4",
+      "family": "material-s4",
+      "version": "1.0",
+      "display_name": "资料专家",
+      "avatar": "Team-3",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 83,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "analysis.capital@1 验收题"
+       },
+       "runs": {
+        "calls": 24,
+        "ok": 23,
+        "avg_s": 34.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 2,
+      "decision": "rejected",
+      "reason": "排第二"
+     }
+    ],
+    "chosen": {
+     "agent_id": "fin-insight",
+     "family": "fin-insight",
+     "version": "1.0",
+     "display_name": "财务洞察专家",
+     "avatar": "Team-4"
+    },
+    "unfilled": null,
+    "model_reason": "验收与核验通过率最高",
+    "model_overruled": false
+   },
+   {
+    "key": "s6",
+    "title": "做图表",
+    "capability": "chart.render@1",
+    "kind": "process",
+    "depends_on": [
+     "s5"
+    ],
+    "duty": "做图表",
+    "candidates": [
+     {
+      "agent_id": "risk-analyst",
+      "family": "risk-analyst",
+      "version": "1.0",
+      "display_name": "风险分析专家",
+      "avatar": "Team-6",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 85,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "chart.render@1 验收题"
+       },
+       "runs": {
+        "calls": 25,
+        "ok": 24,
+        "avg_s": 35.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 1,
+      "decision": "chosen",
+      "reason": "排第一"
+     },
+     {
+      "agent_id": "capital-analyst-s5",
+      "family": "capital-analyst-s5",
+      "version": "1.0",
+      "display_name": "资本分析专家",
+      "avatar": "Team-6",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": false
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 90,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "chart.render@1 验收题"
+       },
+       "runs": {
+        "calls": 25,
+        "ok": 24,
+        "avg_s": 35.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": null,
+      "decision": "ineligible",
+      "reason": "没有在线实例"
+     },
+     {
+      "agent_id": "chart-s5",
+      "family": "chart-s5",
+      "version": "1.0",
+      "display_name": "图表专家",
+      "avatar": "Team-5",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 80,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "chart.render@1 验收题"
+       },
+       "runs": {
+        "calls": 25,
+        "ok": 24,
+        "avg_s": 35.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 3,
+      "decision": "rejected",
+      "reason": "排第二"
+     }
+    ],
+    "chosen": {
+     "agent_id": "risk-analyst",
+     "family": "risk-analyst",
+     "version": "1.0",
+     "display_name": "风险分析专家",
+     "avatar": "Team-6"
+    },
+    "unfilled": null,
+    "model_reason": "验收与核验通过率最高",
+    "model_overruled": false
+   },
+   {
+    "key": "s7",
+    "title": "写报告",
+    "capability": "report.write@1",
+    "kind": "process",
+    "depends_on": [
+     "s6"
+    ],
+    "duty": "写报告",
+    "candidates": [
+     {
+      "agent_id": "chart",
+      "family": "chart",
+      "version": "1.0",
+      "display_name": "图表专家",
+      "avatar": "Team-5",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 92,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "report.write@1 验收题"
+       },
+       "runs": {
+        "calls": 26,
+        "ok": 25,
+        "avg_s": 36.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 1,
+      "decision": "chosen",
+      "reason": "排第一"
+     }
+    ],
+    "chosen": {
+     "agent_id": "chart",
+     "family": "chart",
+     "version": "1.0",
+     "display_name": "图表专家",
+     "avatar": "Team-5"
+    },
+    "unfilled": null,
+    "model_reason": "验收与核验通过率最高",
+    "model_overruled": false
+   },
+   {
+    "key": "s8",
+    "title": "数值核验",
+    "capability": "check.numeric@1",
+    "kind": "process",
+    "depends_on": [
+     "s7"
+    ],
+    "duty": "数值核验",
+    "candidates": [
+     {
+      "agent_id": "citation-checker",
+      "family": "citation-checker",
+      "version": "1.0",
+      "display_name": "引用核验员",
+      "avatar": "Team-5",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 84,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "check.numeric@1 验收题"
+       },
+       "runs": {
+        "calls": 27,
+        "ok": 26,
+        "avg_s": 37.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 1,
+      "decision": "chosen",
+      "reason": "排第一"
+     },
+     {
+      "agent_id": "editor-in-chief-s7",
+      "family": "editor-in-chief-s7",
+      "version": "1.0",
+      "display_name": "主编",
+      "avatar": "Team-4",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 89,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "check.numeric@1 验收题"
+       },
+       "runs": {
+        "calls": 27,
+        "ok": 26,
+        "avg_s": 37.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 2,
+      "decision": "rejected",
+      "reason": "排第二"
+     }
+    ],
+    "chosen": {
+     "agent_id": "citation-checker",
+     "family": "citation-checker",
+     "version": "1.0",
+     "display_name": "引用核验员",
+     "avatar": "Team-5"
+    },
+    "unfilled": null,
+    "model_reason": "验收与核验通过率最高",
+    "model_overruled": false
+   },
+   {
+    "key": "s9",
+    "title": "引用核验",
+    "capability": "check.citation@1",
+    "kind": "process",
+    "depends_on": [
+     "s8"
+    ],
+    "duty": "引用核验",
+    "candidates": [
+     {
+      "agent_id": "writer",
+      "family": "writer",
+      "version": "1.0",
+      "display_name": "写作专家",
+      "avatar": "Team-3",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 91,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "check.citation@1 验收题"
+       },
+       "runs": {
+        "calls": 28,
+        "ok": 27,
+        "avg_s": 38.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 1,
+      "decision": "chosen",
+      "reason": "排第一"
+     },
+     {
+      "agent_id": "fin-insight-s8",
+      "family": "fin-insight-s8",
+      "version": "1.0",
+      "display_name": "财务洞察专家",
+      "avatar": "Team-4",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 81,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "check.citation@1 验收题"
+       },
+       "runs": {
+        "calls": 28,
+        "ok": 27,
+        "avg_s": 38.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 2,
+      "decision": "rejected",
+      "reason": "排第二"
+     },
+     {
+      "agent_id": "material-s8",
+      "family": "material-s8",
+      "version": "1.0",
+      "display_name": "资料专家",
+      "avatar": "Team-3",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 86,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "check.citation@1 验收题"
+       },
+       "runs": {
+        "calls": 28,
+        "ok": 27,
+        "avg_s": 38.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 3,
+      "decision": "rejected",
+      "reason": "排第二"
+     }
+    ],
+    "chosen": {
+     "agent_id": "writer",
+     "family": "writer",
+     "version": "1.0",
+     "display_name": "写作专家",
+     "avatar": "Team-3"
+    },
+    "unfilled": null,
+    "model_reason": "验收与核验通过率最高",
+    "model_overruled": false
+   },
+   {
+    "key": "s10",
+    "title": "写摘要",
+    "capability": "report.write@1",
+    "kind": "process",
+    "depends_on": [
+     "s9"
+    ],
+    "duty": "写摘要",
+    "candidates": [
+     {
+      "agent_id": "material",
+      "family": "material",
+      "version": "1.0",
+      "display_name": "资料专家",
+      "avatar": "Team-3",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 83,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "report.write@1 验收题"
+       },
+       "runs": {
+        "calls": 29,
+        "ok": 28,
+        "avg_s": 39.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 1,
+      "decision": "chosen",
+      "reason": "排第一"
+     }
+    ],
+    "chosen": {
+     "agent_id": "material",
+     "family": "material",
+     "version": "1.0",
+     "display_name": "资料专家",
+     "avatar": "Team-3"
+    },
+    "unfilled": null,
+    "model_reason": "验收与核验通过率最高",
+    "model_overruled": false
+   },
+   {
+    "key": "s11",
+    "title": "做附表",
+    "capability": "chart.render@1",
+    "kind": "process",
+    "depends_on": [
+     "s10"
+    ],
+    "duty": "做附表",
+    "candidates": [
+     {
+      "agent_id": "capital-analyst",
+      "family": "capital-analyst",
+      "version": "1.0",
+      "display_name": "资本分析专家",
+      "avatar": "Team-6",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 90,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "chart.render@1 验收题"
+       },
+       "runs": {
+        "calls": 30,
+        "ok": 29,
+        "avg_s": 40.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 1,
+      "decision": "chosen",
+      "reason": "排第一"
+     },
+     {
+      "agent_id": "chart-s10",
+      "family": "chart-s10",
+      "version": "1.0",
+      "display_name": "图表专家",
+      "avatar": "Team-5",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 80,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "chart.render@1 验收题"
+       },
+       "runs": {
+        "calls": 30,
+        "ok": 29,
+        "avg_s": 40.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 2,
+      "decision": "rejected",
+      "reason": "排第二"
+     }
+    ],
+    "chosen": {
+     "agent_id": "capital-analyst",
+     "family": "capital-analyst",
+     "version": "1.0",
+     "display_name": "资本分析专家",
+     "avatar": "Team-6"
+    },
+    "unfilled": null,
+    "model_reason": "验收与核验通过率最高",
+    "model_overruled": false
+   },
+   {
+    "key": "s12",
+    "title": "主编定稿",
+    "capability": "report.edit@1",
+    "kind": "process",
+    "depends_on": [
+     "s11"
+    ],
+    "duty": "主编定稿",
+    "candidates": [
+     {
+      "agent_id": "visualizer",
+      "family": "visualizer",
+      "version": "1.0",
+      "display_name": "可视化专家",
+      "avatar": "Team-4",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 82,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "report.edit@1 验收题"
+       },
+       "runs": {
+        "calls": 31,
+        "ok": 30,
+        "avg_s": 41.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 1,
+      "decision": "chosen",
+      "reason": "排第一"
+     },
+     {
+      "agent_id": "citation-checker-s11",
+      "family": "citation-checker-s11",
+      "version": "1.0",
+      "display_name": "引用核验员",
+      "avatar": "Team-5",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 87,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "report.edit@1 验收题"
+       },
+       "runs": {
+        "calls": 31,
+        "ok": 30,
+        "avg_s": 41.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 2,
+      "decision": "rejected",
+      "reason": "排第二"
+     },
+     {
+      "agent_id": "editor-in-chief-s11",
+      "family": "editor-in-chief-s11",
+      "version": "1.0",
+      "display_name": "主编",
+      "avatar": "Team-4",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 92,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "report.edit@1 验收题"
+       },
+       "runs": {
+        "calls": 31,
+        "ok": 30,
+        "avg_s": 41.0,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 3,
+      "decision": "rejected",
+      "reason": "排第二"
+     }
+    ],
+    "chosen": {
+     "agent_id": "visualizer",
+     "family": "visualizer",
+     "version": "1.0",
+     "display_name": "可视化专家",
+     "avatar": "Team-4"
+    },
+    "unfilled": null,
+    "model_reason": "验收与核验通过率最高",
+    "model_overruled": false
+   }
+  ]
+ },
+ "plan": {
+  "state": "proposed",
+  "paused": false,
+  "goal": "十二步的长任务",
+  "confirmed_at": null,
+  "rows": [
+   {
+    "key": "s1",
+    "label": "查经营指标",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "s1-material",
+      "member": "material",
+      "agent_id": "material",
+      "display_name": "资料专家",
+      "avatar": "Team-3",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "查经营指标：查经营指标",
+      "inputs": [],
+      "replacement": null,
+      "version": "1.0",
+      "capability": "report.metrics@1",
+      "step": "s1"
+     }
+    ]
+   },
+   {
+    "key": "s2",
+    "label": "查历史审批",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "s2-capital-analyst",
+      "member": "capital-analyst",
+      "agent_id": "capital-analyst",
+      "display_name": "资本分析专家",
+      "avatar": "Team-6",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "查历史审批：查历史审批",
+      "inputs": [
+       "s1-material"
+      ],
+      "replacement": null,
+      "version": "1.0",
+      "capability": "credit.history@1",
+      "step": "s2"
+     }
+    ]
+   },
+   {
+    "key": "s3",
+    "label": "财务分析",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "s3-visualizer",
+      "member": "visualizer",
+      "agent_id": "visualizer",
+      "display_name": "可视化专家",
+      "avatar": "Team-4",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "财务分析：财务分析",
+      "inputs": [
+       "s2-capital-analyst"
+      ],
+      "replacement": null,
+      "version": "1.0",
+      "capability": "analysis.finance@1",
+      "step": "s3"
+     }
+    ]
+   },
+   {
+    "key": "s4",
+    "label": "风险分析",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "s4-editor-in-chief",
+      "member": "editor-in-chief",
+      "agent_id": "editor-in-chief",
+      "display_name": "主编",
+      "avatar": "Team-4",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "风险分析：风险分析",
+      "inputs": [
+       "s3-visualizer"
+      ],
+      "replacement": null,
+      "version": "1.0",
+      "capability": "analysis.risk@1",
+      "step": "s4"
+     }
+    ]
+   },
+   {
+    "key": "s5",
+    "label": "资本分析",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "s5-fin-insight",
+      "member": "fin-insight",
+      "agent_id": "fin-insight",
+      "display_name": "财务洞察专家",
+      "avatar": "Team-4",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "资本分析：资本分析",
+      "inputs": [
+       "s4-editor-in-chief"
+      ],
+      "replacement": null,
+      "version": "1.0",
+      "capability": "analysis.capital@1",
+      "step": "s5"
+     }
+    ]
+   },
+   {
+    "key": "s6",
+    "label": "做图表",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "s6-risk-analyst",
+      "member": "risk-analyst",
+      "agent_id": "risk-analyst",
+      "display_name": "风险分析专家",
+      "avatar": "Team-6",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "做图表：做图表",
+      "inputs": [
+       "s5-fin-insight"
+      ],
+      "replacement": null,
+      "version": "1.0",
+      "capability": "chart.render@1",
+      "step": "s6"
+     }
+    ]
+   },
+   {
+    "key": "s7",
+    "label": "写报告",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "s7-chart",
+      "member": "chart",
+      "agent_id": "chart",
+      "display_name": "图表专家",
+      "avatar": "Team-5",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "写报告：写报告",
+      "inputs": [
+       "s6-risk-analyst"
+      ],
+      "replacement": null,
+      "version": "1.0",
+      "capability": "report.write@1",
+      "step": "s7"
+     }
+    ]
+   },
+   {
+    "key": "s8",
+    "label": "数值核验",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "s8-citation-checker",
+      "member": "citation-checker",
+      "agent_id": "citation-checker",
+      "display_name": "引用核验员",
+      "avatar": "Team-5",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "数值核验：数值核验",
+      "inputs": [
+       "s7-chart"
+      ],
+      "replacement": null,
+      "version": "1.0",
+      "capability": "check.numeric@1",
+      "step": "s8"
+     }
+    ]
+   },
+   {
+    "key": "s9",
+    "label": "引用核验",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "s9-writer",
+      "member": "writer",
+      "agent_id": "writer",
+      "display_name": "写作专家",
+      "avatar": "Team-3",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "引用核验：引用核验",
+      "inputs": [
+       "s8-citation-checker"
+      ],
+      "replacement": null,
+      "version": "1.0",
+      "capability": "check.citation@1",
+      "step": "s9"
+     }
+    ]
+   },
+   {
+    "key": "s10",
+    "label": "写摘要",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "s10-material",
+      "member": "material",
+      "agent_id": "material",
+      "display_name": "资料专家",
+      "avatar": "Team-3",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "写摘要：写摘要",
+      "inputs": [
+       "s9-writer"
+      ],
+      "replacement": null,
+      "version": "1.0",
+      "capability": "report.write@1",
+      "step": "s10"
+     }
+    ]
+   },
+   {
+    "key": "s11",
+    "label": "做附表",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "s11-capital-analyst",
+      "member": "capital-analyst",
+      "agent_id": "capital-analyst",
+      "display_name": "资本分析专家",
+      "avatar": "Team-6",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "做附表：做附表",
+      "inputs": [
+       "s10-material"
+      ],
+      "replacement": null,
+      "version": "1.0",
+      "capability": "chart.render@1",
+      "step": "s11"
+     }
+    ]
+   },
+   {
+    "key": "s12",
+    "label": "主编定稿",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "s12-visualizer",
+      "member": "visualizer",
+      "agent_id": "visualizer",
+      "display_name": "可视化专家",
+      "avatar": "Team-4",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "主编定稿：主编定稿",
+      "inputs": [
+       "s11-capital-analyst"
+      ],
+      "replacement": null,
+      "version": "1.0",
+      "capability": "report.edit@1",
+      "step": "s12"
+     }
+    ]
+   }
+  ],
+  "taken": {
+   "fail": false,
+   "pass": false,
+   "refail": false,
+   "repass": false
+  },
+  "review": null,
+  "report": null
+ }
+}
