@@ -24,6 +24,8 @@ import httpx
 
 CHECK_PATH = "/v2/authorization/invocations:check"
 MAX_TARGETS = 64  # RDC: targetAgentIds must contain 1..64 ids
+# RDC records the operation in its audit; "select" lists these checks as 选人 (experts verifying a call use "invoke")
+OPERATION = "select"
 # RDC needs at least one target to verify a token; this id is never registered, so it is never admitted.
 PROBE_TARGET = "expert-bus-initiator-probe"
 
@@ -76,7 +78,7 @@ class InitiatorVerifier:
             raise InitiatorError("TOKEN_MALFORMED", "发起人令牌不是可识别的登录令牌")
         try:
             r = await self.http.post(self.url, json={"requestId": str(uuid.uuid4()), "targetAgentIds": targets,
-                                                     "operation": "invoke"},
+                                                     "operation": OPERATION},
                                      headers={"x-tenant-id": self.tenant, "x-user-id": subject,
                                               "x-origin-authorization": "Bearer " + token})
         except httpx.HTTPError as exc:

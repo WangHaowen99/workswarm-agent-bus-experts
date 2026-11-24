@@ -150,6 +150,7 @@ async def test_initiator_grants_come_from_rdc_and_the_token_is_not_stored(servic
     assert rec["initiator"] == {"user_id": "u-user-a", "username": "user-a", "roles": ["customer-manager"]}
     assert not rec["notes"]
     assert sum(len(t) for t in rdc.checks) == 1 + 3  # one probe to verify, one batch per step's candidates
+    assert set(rdc.operations) == {"select"}  # listed as 选人 in the bus audit
     for f in (tmp_path / "state").rglob("*"):
         if f.is_file():
             assert token not in f.read_text(encoding="utf-8")
