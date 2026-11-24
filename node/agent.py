@@ -16,6 +16,13 @@ drives the launch phases (contracts §5):
 The agent never listens on a port. Job events it cannot deliver are kept and
 retried, so a service restart loses nothing; instance state is saved under
 --state-dir so a restarted agent (with --keep-children) re-adopts its experts.
+
+RDC probes the address an instance registered with, so a registration that was
+never removed comes back "online" as soon as anything listens on that port again
+(and calls for it reach whoever does). The agent keeps a ledger of what its
+experts registered, per port: an expert that ends without deregistering (or one
+it stops) is deregistered by the agent itself, and a port's old registration is
+removed before a new instance is started on it.
 On another machine, reach the service and RDC through SSH tunnels and pass the
 tunnelled addresses (--service, and an expert.json written by
 `busctl.py clients --host ...`).
@@ -64,6 +71,8 @@ class Child:
     started_at: float = field(default_factory=time.time)
     ended_at: float | None = None
     detail: str = ""
+    deregistered: bool = False  # the host said it removed its registration
+    stopping: bool = False  # stopped on command: deregister it explicitly as well
 
     def report(self) -> dict[str, Any]:
         return {"agent_id": self.agent_id, "instance_id": self.instance_id, "port": self.port, "pid": self.pid,
@@ -81,6 +90,10 @@ def advance(child: Child, line: dict[str, Any]) -> str | None:
         child.agent_id = line["agent"]
     if line.get("instance_id"):
         child.instance_id = str(line["instance_id"])
+    if state == "registered":
+        child.deregistered = False
+    elif state == "deregistered":
+        child.deregistered = True
     if state == "heartbeat":
         child.last_heartbeat_at = time.time()
     phase = HOST_STATES.get(str(state))
@@ -112,6 +125,10 @@ class NodeAgent:
         self.state_file = self.state_dir / f"{self.node_id}.json"
         self.roles: dict[str, str] = {}
         self.stop = asyncio.Event()
+        self.bus = load_bus(args.bus)  # rdc_url, registry_token, tenant: to remove registrations left behind
+        # port -> {agent_id, instance_id}: registrations this machine's experts made that RDC may still hold
+        self.registered: dict[str, dict[str, str]] = {}
+        self.unregister: list[dict[str, str]] = []  # registrations to remove from RDC (retried until done)
         lo, _, hi = str(args.ports).partition("-")
         self.port_range = range(int(lo), int(hi or lo) + 1)
         psutil.cpu_percent(interval=None)
@@ -120,7 +137,8 @@ class NodeAgent:
     def save(self) -> None:
         self.state_dir.mkdir(parents=True, exist_ok=True)
         tmp = self.state_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"children": [asdict(c) for c in self.children], "jobs": self.jobs}), encoding="utf-8")
+        tmp.write_text(json.dumps({"children": [asdict(c) for c in self.children], "jobs": self.jobs,
+                                   "registered": self.registered, "unregister": self.unregister}), encoding="utf-8")
         tmp.replace(self.state_file)
 
     def adopt(self) -> None:
@@ -136,6 +154,14 @@ class NodeAgent:
                 self.children.append(child)
                 LOG.info("re-adopted %s on port %s (pid %s)", child.agent_id, child.port, child.pid)
         self.jobs = {k: v for k, v in raw.get("jobs", {}).items() if any(c.job_id == k for c in self.children)}
+        self.unregister = [r for r in raw.get("unregister") or [] if isinstance(r, dict) and r.get("instance_id")]
+        live = {str(c.port) for c in self.children}
+        for port, reg in (raw.get("registered") or {}).items():
+            if not isinstance(reg, dict) or not reg.get("instance_id"):
+                continue
+            self.registered[str(port)] = reg
+            if str(port) not in live:  # its expert died while the agent was away
+                self.forget(str(port), reg)
 
     # ---- talking to the service -----------------------------------------------------------------
     def body(self) -> dict[str, Any]:
@@ -169,6 +195,48 @@ class NodeAgent:
                 return
             self.outbox.pop(0)
 
+    # ---- registrations left behind ------------------------------------------------------------------
+    def forget(self, port: str, reg: dict[str, str]) -> None:
+        """Queue the removal of a registration from RDC (once)."""
+        item = {"port": port, "agent_id": str(reg.get("agent_id") or ""), "instance_id": str(reg["instance_id"])}
+        if item["agent_id"] and item not in self.unregister:
+            self.unregister.append(item)
+
+    async def deregister_pending(self) -> None:
+        """Remove the queued registrations from RDC; a failed call stays queued for the next round."""
+        if not self.unregister:
+            return
+        rdc = str(self.bus.get("rdc_url") or "").rstrip("/")
+        if not rdc:
+            return
+        headers = {"Authorization": "Bearer " + str(self.bus.get("registry_token") or ""),
+                   "X-Tenant-ID": str(self.bus.get("tenant") or "")}
+        left = []
+        for item in self.unregister:
+            try:
+                r = await self.http.delete(f"{rdc}/v2/agents/{item['agent_id']}/instances/{item['instance_id']}",
+                                           headers=headers)
+                done = r.status_code in (200, 204, 404)
+            except httpx.HTTPError:
+                done = False
+            if not done:
+                left.append(item)
+                continue
+            LOG.info("deregistered %s %s (port %s)", item["agent_id"], item["instance_id"], item["port"])
+            if self.registered.get(item["port"], {}).get("instance_id") == item["instance_id"]:
+                del self.registered[item["port"]]
+        if left != self.unregister:
+            self.unregister = left
+            self.save()
+
+    def note_registration(self, child: Child) -> None:
+        """Keep the ledger in step with what the host says about its registration."""
+        port = str(child.port)
+        if child.instance_id and not child.deregistered:
+            self.registered[port] = {"agent_id": child.agent_id, "instance_id": child.instance_id}
+        elif child.deregistered and self.registered.get(port, {}).get("instance_id") == child.instance_id:
+            del self.registered[port]
+
     # ---- commands -------------------------------------------------------------------------------
     def resolve_role(self, agent_id: str) -> str:
         """agent_id -> role key of expertbus_expert.roles (they are equal except for the demo role)."""
@@ -197,7 +265,7 @@ class NodeAgent:
             raise RuntimeError(f"no free port in {self.args.ports}")
         return ports
 
-    def launch(self, cmd: dict[str, Any]) -> None:
+    async def launch(self, cmd: dict[str, Any]) -> None:
         job_id, agent_id = str(cmd["id"]), str(cmd.get("agent_id") or "")
         count = max(1, int(cmd.get("count") or 1))
         self.emit(job_id, "queued", DETAIL["queued"], agent_id)
@@ -208,6 +276,11 @@ class NodeAgent:
         except RuntimeError as exc:
             self.emit(job_id, "failed", str(exc), agent_id)
             return
+        # an old registration on a port would come back online with the new instance: remove it first
+        for port in ports:
+            if str(port) in self.registered:
+                self.forget(str(port), self.registered[str(port)])
+        await self.deregister_pending()
         logs = self.state_dir / "logs"
         logs.mkdir(parents=True, exist_ok=True)
         for port in ports:
@@ -242,6 +315,7 @@ class NodeAgent:
                 continue
             terminate(c.pid)
             c.detail = "已停止"
+            c.stopping = True
 
     # ---- watching children ----------------------------------------------------------------------
     def tail(self, child: Child) -> None:
@@ -279,6 +353,7 @@ class NodeAgent:
                 continue
             before = (c.state, c.instance_id)
             self.tail(c)
+            self.note_registration(c)
             if self.exited(c):
                 if c.state == "online" or c.detail == "已停止":
                     c.state = "offline"
@@ -290,6 +365,9 @@ class NodeAgent:
                 c.state, c.detail = "failed", f"{int(self.args.launch_timeout)} 秒内没有上线"
             if c.state in ("failed", "offline"):
                 c.ended_at = time.time()
+                if c.instance_id and (c.stopping or not c.deregistered):
+                    # stopped on command (explicitly, even if the host did it), or gone without deregistering
+                    self.forget(str(c.port), {"agent_id": c.agent_id, "instance_id": c.instance_id})
             if (c.state, c.instance_id) != before:
                 changed = True
                 self.update_job(c.job_id)
@@ -327,9 +405,10 @@ class NodeAgent:
             commands = []
         for cmd in commands:
             if cmd.get("kind") == "launch":
-                self.launch(cmd)
+                await self.launch(cmd)
             elif cmd.get("kind") == "stop":
                 self.stop_children(cmd)
+        await self.deregister_pending()
         await self.flush()
 
     async def run(self) -> None:
@@ -342,6 +421,8 @@ class NodeAgent:
                 await asyncio.sleep(0.25)
                 before = list(self.outbox)
                 self.check_children()
+                if self.unregister:
+                    await self.deregister_pending()
                 if self.outbox != before:
                     await self.flush()
         if not self.args.keep_children:
@@ -350,12 +431,24 @@ class NodeAgent:
                     terminate(c.pid)
             for c in self.children:
                 for _ in range(40):
+                    self.check_children()
                     if c.state in ("failed", "offline") or not alive(c.pid):
                         break
                     await asyncio.sleep(0.1)
+            self.check_children()
+            await self.deregister_pending()
             self.children = []
         self.save()
         await self.http.aclose()
+
+
+def load_bus(path: str) -> dict[str, Any]:
+    """expert.json (rdc_url, registry_token, tenant); empty when it cannot be read."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
 
 
 def alive(pid: int) -> bool:

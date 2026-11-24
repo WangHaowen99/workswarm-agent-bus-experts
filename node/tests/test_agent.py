@@ -40,8 +40,12 @@ FAKE_HOST = textwrap.dedent('''
         time.sleep(0.3)
     say("deregistered", instance_id="i-" + args["--port"])
 ''')
+# A host that dies without deregistering (killed, crashed after it registered).
+FAKE_HOST = FAKE_HOST.replace('signal.signal(signal.SIGTERM, lambda *_: stop.append(1))',
+                              'signal.signal(signal.SIGTERM, lambda *_: stop.append(1))\n'
+                              'if role == "doomed": signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))')
 
-ROLES = 'ROLE_MODULES = {"demo": "x", "chart": "x", "crash": "x"}\n' \
+ROLES = 'ROLE_MODULES = {"demo": "x", "chart": "x", "crash": "x", "doomed": "x"}\n' \
         'class R:\n    def __init__(self, a): self.agent_id = a\n' \
         'def load_role(k, c=None):\n    return R("demo-expert" if k == "demo" else k)\n'
 
@@ -66,8 +70,20 @@ class FakeService:
         self.commands: list[dict[str, Any]] = []
         self.beats: list[dict[str, Any]] = []
         self.events: list[tuple[str, dict[str, Any]]] = []
+        self.deleted: list[tuple[str, str]] = []  # RDC: (agent_id, instance_id) deregistered by the node agent
+        self.log: list[str] = []  # RDC deletions and host registrations, in order
         self.down = False
+        self.rdc_down = False
         self.app = FastAPI()
+
+        @self.app.delete("/v2/agents/{agent_id}/instances/{instance_id}")
+        async def deregister(agent_id: str, instance_id: str) -> Any:
+            if self.rdc_down:
+                from fastapi import HTTPException
+                raise HTTPException(503)
+            self.deleted.append((agent_id, instance_id))
+            self.log.append(f"delete {instance_id}")
+            return {}
 
         @self.app.post("/api/nodes/heartbeat")
         async def hb(body: dict[str, Any]) -> Any:
@@ -91,6 +107,9 @@ class FakeService:
 
 
 def make_agent(experts: Path, tmp_path: Path, svc: FakeService, ports: str = "19401-19420") -> node.NodeAgent:
+    bus = tmp_path / "expert.json"
+    if not bus.exists():  # RDC is the fake service too (one ASGI app answers every host)
+        bus.write_text('{"rdc_url": "http://rdc", "registry_token": "t", "tenant": "expert-bus"}')
     args = node.parse_args(["--name", "mac-test", "--service", "http://svc", "--bus", str(tmp_path / "expert.json"),
                             "--experts-dir", str(experts), "--python", sys.executable, "--ports", ports,
                             "--state-dir", str(tmp_path / "node"), "--launch-timeout", "20"])
@@ -199,3 +218,53 @@ async def test_port_conflict_moves_to_next_free(experts, tmp_path):
             agent.pick_ports([], 3)
     finally:
         busy.close()
+
+
+async def test_a_stopped_instance_is_deregistered_by_the_agent_too(experts, tmp_path):
+    svc = FakeService()
+    agent = make_agent(experts, tmp_path, svc)
+    svc.commands = [{"id": "job-5", "kind": "launch", "agent_id": "demo", "port": 19405, "count": 1}]
+    await agent.tick()
+    await until(agent, lambda: "online" in svc.phases("job-5"))
+    assert agent.registered == {"19405": {"agent_id": "demo-expert", "instance_id": "i-19405"}}
+    svc.commands = [{"id": "stop-5", "kind": "stop", "agent_id": "demo-expert", "port": None, "count": 0}]
+    await agent.tick()
+    await until(agent, lambda: agent.children[0].state == "offline")
+    await agent.deregister_pending()
+    # the host deregistered itself on SIGTERM; the agent removes it explicitly as well (RDC answers 404 or 204)
+    assert svc.deleted == [("demo-expert", "i-19405")] and agent.registered == {} and agent.unregister == []
+
+
+async def test_an_instance_gone_without_deregistering_is_removed_from_rdc(experts, tmp_path):
+    svc = FakeService()
+    agent = make_agent(experts, tmp_path, svc)
+    svc.commands = [{"id": "job-6", "kind": "launch", "agent_id": "doomed", "port": 19406, "count": 1}]
+    await agent.tick()
+    await until(agent, lambda: "online" in svc.phases("job-6"))
+    svc.rdc_down = True  # RDC unreachable when the expert dies: the removal waits, and survives a restart
+    node.terminate(agent.children[0].pid)  # this host exits on SIGTERM without deregistering
+    await until(agent, lambda: agent.children[0].state == "offline")
+    assert not agent.children[0].deregistered
+    await agent.deregister_pending()
+    assert svc.deleted == [] and agent.unregister[0]["instance_id"] == "i-19406"
+    agent.save()
+    again = make_agent(experts, tmp_path, svc)
+    again.adopt()
+    assert again.registered == {"19406": {"agent_id": "doomed", "instance_id": "i-19406"}}
+    svc.rdc_down = False
+    await again.deregister_pending()
+    assert svc.deleted == [("doomed", "i-19406")] and again.registered == {} and again.unregister == []
+
+
+async def test_a_port_is_cleared_of_its_old_registration_before_a_new_instance(experts, tmp_path):
+    svc = FakeService()
+    agent = make_agent(experts, tmp_path, svc)
+    # left by an expert of another family that died on this port while nobody could reach RDC
+    agent.registered["19407"] = {"agent_id": "capital-analyst", "instance_id": "i-old"}
+    svc.commands = [{"id": "job-7", "kind": "launch", "agent_id": "demo", "port": 19407, "ports": [19407], "count": 1}]
+    await agent.tick()
+    assert svc.deleted == [("capital-analyst", "i-old")]  # before the new instance even started
+    await until(agent, lambda: "online" in svc.phases("job-7"))
+    assert agent.registered == {"19407": {"agent_id": "demo-expert", "instance_id": "i-19407"}}
+    node.terminate(agent.children[0].pid)
+    await until(agent, lambda: agent.children[0].state == "offline")
