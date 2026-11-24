@@ -14,7 +14,11 @@
     "key": "overdue",
     "title": "查逾期客户",
     "capability": "customer.overdue@1",
+    "capability_name": "查逾期客户",
     "kind": "data",
+    "family": "customer-data",
+    "owner": "数据管理部",
+    "check": false,
     "depends_on": [],
     "duty": "本分行逾期 30 天以上的对公客户名单",
     "candidates": [

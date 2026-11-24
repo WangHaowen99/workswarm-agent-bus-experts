@@ -14,7 +14,11 @@
     "key": "s1",
     "title": "查经营指标",
     "capability": "report.metrics@1",
+    "capability_name": "查经营指标",
     "kind": "data",
+    "family": "material",
+    "owner": "数据管理部",
+    "check": false,
     "depends_on": [],
     "duty": "查经营指标",
     "candidates": [
@@ -62,7 +66,11 @@
     "key": "s2",
     "title": "查历史审批",
     "capability": "credit.history@1",
+    "capability_name": "查历史审批记录",
     "kind": "data",
+    "family": "credit-records",
+    "owner": "信贷管理部",
+    "check": false,
     "depends_on": [
      "s1"
     ],
@@ -112,7 +120,11 @@
     "key": "s3",
     "title": "财务分析",
     "capability": "analysis.finance@1",
+    "capability_name": "财务分析",
     "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": false,
     "depends_on": [
      "s2"
     ],
@@ -218,7 +230,11 @@
     "key": "s4",
     "title": "风险分析",
     "capability": "analysis.risk@1",
+    "capability_name": "风险分析",
     "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": false,
     "depends_on": [
      "s3"
     ],
@@ -268,7 +284,11 @@
     "key": "s5",
     "title": "资本分析",
     "capability": "analysis.capital@1",
+    "capability_name": "资本分析",
     "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": false,
     "depends_on": [
      "s4"
     ],
@@ -346,7 +366,11 @@
     "key": "s6",
     "title": "做图表",
     "capability": "chart.render@1",
+    "capability_name": "做图表",
     "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": false,
     "depends_on": [
      "s5"
     ],
@@ -452,7 +476,11 @@
     "key": "s7",
     "title": "写报告",
     "capability": "report.write@1",
+    "capability_name": "写报告",
     "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": false,
     "depends_on": [
      "s6"
     ],
@@ -502,7 +530,11 @@
     "key": "s8",
     "title": "数值核验",
     "capability": "check.numeric@1",
+    "capability_name": "数值核验",
     "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": true,
     "depends_on": [
      "s7"
     ],
@@ -580,7 +612,11 @@
     "key": "s9",
     "title": "引用核验",
     "capability": "check.citation@1",
+    "capability_name": "引用核验",
     "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": true,
     "depends_on": [
      "s8"
     ],
@@ -686,7 +722,11 @@
     "key": "s10",
     "title": "写摘要",
     "capability": "report.write@1",
+    "capability_name": "写报告",
     "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": false,
     "depends_on": [
      "s9"
     ],
@@ -736,7 +776,11 @@
     "key": "s11",
     "title": "做附表",
     "capability": "chart.render@1",
+    "capability_name": "做图表",
     "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": false,
     "depends_on": [
      "s10"
     ],
@@ -814,7 +858,11 @@
     "key": "s12",
     "title": "主编定稿",
     "capability": "report.edit@1",
+    "capability_name": "主编定稿",
     "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": false,
     "depends_on": [
      "s11"
     ],

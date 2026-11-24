@@ -21,9 +21,19 @@ const SHOTS = [
   { name: 'credit5-7-narrow-graph', q: 'card=explore&scenario=credit5&w=420', at: 15, click: '[data-act="record"]', after: 0.6 },
   { name: 'credit5-8-late-mount', q: 'card=explore&scenario=credit5&late=6', at: 1.6 },
   { name: 'credit5-9-running', q: 'card=explore&scenario=credit5', at: 15, click: '[data-act="confirm"]', after: 5.5 },
-  // a step nobody can take, and a step after the check (conditional rows in between)
-  { name: 'gap6-1-unfilled', q: 'card=explore&scenario=gap6', at: 8.2 },
-  { name: 'gap6-2-graph', q: 'card=explore&scenario=gap6', at: 16 },
+  // steps nobody can take (not granted / offline / no candidate), long titles, a step after the check
+  { name: 'gaps-1-evidence', q: 'card=explore&scenario=gaps', at: 6 },
+  { name: 'gaps-2-unfilled', q: 'card=explore&scenario=gaps', at: 10 },
+  { name: 'gaps-3-graph', q: 'card=explore&scenario=gaps', at: 18 },
+  { name: 'gaps-4-record', q: 'card=explore&scenario=gaps', at: 19, click: '[data-act="record"]', after: 0.6 },
+  // real runs of the service, replayed (snapshot.py)
+  { name: 'real11-1-evidence', q: 'card=explore&scenario=real-11steps', at: 7 },
+  { name: 'real11-2-graph', q: 'card=explore&scenario=real-11steps', at: 17 },
+  { name: 'real11-3-record', q: 'card=explore&scenario=real-11steps', at: 17, click: '[data-act="record"]', after: 0.6 },
+  { name: 'real11-4-narrow-graph', q: 'card=explore&scenario=real-11steps&w=420', at: 17 },
+  { name: 'realcredit6-1-evidence', q: 'card=explore&scenario=real-credit6', at: 6 },
+  { name: 'realcredit6-2-record', q: 'card=explore&scenario=real-credit6', at: 14, click: '[data-act="record"]', after: 0.6 },
+  { name: 'realoverdue-1-record', q: 'card=explore&scenario=real-overdue', at: 7, click: '[data-act="record"]', after: 0.6 },
   // explore, one step (逾期名单)
   { name: 'overdue1-1-seated', q: 'card=explore&scenario=overdue1', at: 2.6 },
   { name: 'overdue1-2-graph', q: 'card=explore&scenario=overdue1', at: 6, click: '[data-act="record"]', after: 0.6 },
