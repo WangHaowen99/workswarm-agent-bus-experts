@@ -181,6 +181,7 @@ record = 有正式结果时 {instance, machine, model, elapsed_s, attempt, reuse
 - `POST /api/nodes/heartbeat` `{node_id, name, address, region, cpu, mem, latency_ms, instances:[{agent_id, instance_id, port, pid, state}]}`，每 3 秒一次 → `{commands:[{id, kind:"launch"|"stop", agent_id, port, count}]}`
 - `POST /api/nodes/{node_id}/jobs/{job_id}/events` `{phase, detail}`；阶段与时序：`queued`（收到命令）→ `spawning`（进程已起）→ `loading`（专家宿主输出 starting 到 serving 之间：加载模型和工具）→ `registering`（serving 到 registered）→ `heartbeat`（registered 到第一次 heartbeat 成功）→ `online`；失败为 `failed` + detail。
 - 节点代理拉起专家：`python -m expertbus_expert.host --role <agent_id> --port <port> --advertise-host <Gateway 可达的地址> --machine <name> --bus <expert.json>`，按宿主 stdout 的 JSON 行（state 字段）推进阶段。
+- **遗留登记**：RDC 按实例登记的地址探测健康，没注销的登记会在同一端口又有进程监听时重新显示在线，调用会落到占着这个端口的别的专家。节点代理按端口记下宿主报的登记（`registered` 行的 `instance_id`，存在 `--state-dir`）：停实例时显式注销（宿主收到 SIGTERM 也会自己注销，RDC 对重复注销回 404，视为完成）；宿主没报 `deregistered` 就退出时由节点代理注销；在某个端口拉起新实例前先注销这个端口的旧登记。RDC 不可达时排队重试，节点代理重启后接着做。节点代理之外留下的旧登记（换了 state 目录、别的机器）它不知道，RDC 的实例列表也不列离线实例，只能用注册令牌按 agent_id 和 instance_id 删除。
 
 ## 6. 给团队负责人的 MCP 工具（服务 `/mcp`）
 
@@ -191,7 +192,7 @@ record = 有正式结果时 {instance, machine, model, elapsed_s, attempt, reuse
 | 工具 | 参数 | 返回 | 卡片 |
 |---|---|---|---|
 | `explore_team` | `goal, stations?` | `{run_id, explorer, next}`，立即返回 | `ui://expert-bus/explore`：探索、候选、落工位，结束后显示编排图 |
-| `wait_team` | `run_id` | 阻塞到探索结束 → `{run_id, state, roster:[{station, agent_id, display_name, reason}], unfilled?, plan_id, say:"编排图已出，确认后开工。", next}`；没有名单时没有 `plan_id` 和 `say`，`next` 说明先启动专家 | 无 |
+| `wait_team` | `run_id` | 阻塞到探索结束 → `{run_id, state, roster:[{station, agent_id, display_name, reason}], unfilled?, plan_id, say:"编排图已出，确认后开工。", next}`；没有名单时没有 `plan_id` 和 `say`，`next` 说明先启动专家；按步骤组队时 `unfilled` 列出每一步的原因，`next` 让负责人把原因转告用户（离线、未开通、未发布都可能） | 无 |
 | `save_team` | `run_id, name, description?` | `{team_id}`（卡片按钮调用，visibility 含 `app`） | 无 |
 | `check_team` | `team, goal?` | `{check_id, team_id, next}`，立即返回；`team` 可以是团 id、`eb-<团 id>` 或团名，`goal` 是用户原话 | `ui://expert-bus/readiness`：就绪逐行、离线、局部重探、「仅本次 / 更新专家团」，结束后显示编排图 |
 | `wait_check` | `check_id` | `{check_id, state, roster, changes:[{station, agent_id, status, replacement}], plan_id, say:"全员就绪，编排图已出，确认后开工。", next}` | 无 |
@@ -242,11 +243,12 @@ record = 有正式结果时 {instance, machine, model, elapsed_s, attempt, reuse
 ### 9.1 能力目录（`service/capabilities.json`，平台维护）
 
 ```json
-{"version": "2026-11-24", "capabilities": [
+{"version": "2026-11-24.1", "capabilities": [
  {"id": "customer.overdue@1", "name": "查逾期客户", "kind": "data", "owner": "数据管理部", "family": "customer-data"},
  {"id": "customer.profile@1", "name": "查客户资料", "kind": "data", "owner": "数据管理部", "family": "customer-data"},
  {"id": "credit.history@1", "name": "查历史审批记录", "kind": "data", "owner": "信贷管理部", "family": "credit-records"},
- {"id": "report.metrics@1", "name": "查经营指标", "kind": "data", "owner": "数据管理部", "family": "material"},
+ {"id": "report.metrics@1", "name": "查年报经营指标", "kind": "data", "owner": "数据管理部", "family": "material",
+  "note": "上市银行年报里的经营指标，不含对公客户"},
  {"id": "analysis.finance@1", "name": "财务分析", "kind": "process"},
  {"id": "analysis.risk@1", "name": "风险分析", "kind": "process"},
  {"id": "analysis.capital@1", "name": "资本分析", "kind": "process"},
@@ -261,6 +263,8 @@ record = 有正式结果时 {instance, machine, model, elapsed_s, attempt, reuse
 - **能力**：平台统一定义的一项工作，`id` = `<域>.<名>@<主版本>`。
 - **两类**：`data`（取数据）只认 `family` 指定的那一族专家，不排名；`process`（加工数据）谁声明都行，按证据排名。
 - `check: true` 的能力是核验步骤：不通过时按 4.2 触发修订、复核、审阅，被修订的是核验步骤所依赖的那一步。
+- `note`（可选）：这项能力覆盖什么、不含什么，给拆步骤的人看；`explore_team` 说明里的能力表照登（`- <id> <name>（数据|加工|核验）：<note>`）。
+- 目录改动（含改名、改说明）都换 `version`；选人记录记下当时的 `catalog_version`。
 
 ### 9.2 名片（在第 2 节之上新增）
 
@@ -268,6 +272,7 @@ record = 有正式结果时 {instance, machine, model, elapsed_s, attempt, reuse
 - profile 扩展 `params` 新增：`family`（专家族，默认等于 agent_id）、`owner`（负责团队，和 `publisher` 相同）、`contact`、`max_concurrency`；版本用名片的 `version`。
 - **版本**：一族专家的第一个版本 agent_id = family；之后的主版本另行登记为 `<family>-v<主版本>`（如 `numeric-checker-v2`），显示名、头像沿用。团队里的成员名（member_name）始终是 family；编排图节点的 `agent_id` 是锁定的那一版（4.2 已支持节点 `agent_id` 与 `member` 不同）。
 - **平台核对**（服务同步 RDC 名片时做）：能力编号都在目录里；`data` 能力只能由目录指定的 family 声明；`owner`、`version` 不为空。结果放进 `GET /experts` 每项的 `review: {ok, problems:[str]}`。核对不过的专家照常列出，但不能被选。
+- `GET /experts` 每项在第 4 节字段之外还有：`family`（缺省等于 agent_id）、`version`、`owner`、`capabilities:[能力编号]`、`review`。
 
 ### 9.3 发起人身份
 
@@ -285,7 +290,7 @@ record = 有正式结果时 {instance, machine, model, elapsed_s, attempt, reuse
    - `released`：名片核对通过（9.2），并且有验收成绩、`score ≥ 60`；
    - `online`：至少一个在线实例。
 2. **证据**（只读，平台测得）：
-   - `acceptance = {score, at, suite}`：验收成绩，存 `<state_dir>/acceptance.json`，键是 agent_id。`POST /api/acceptance/{agent_id}` 用该专家声明的每项能力的验收题（`service/trials.json` 按能力编号取，没有题的能力记 60 分「无标准答案」）、以服务账号经 Gateway 调用、按 `trials.py` 的规则判分后写入。发布新版本后跑一次，选人时不再现场考。
+   - `acceptance = {score, at, suite}`：验收成绩，存 `<state_dir>/acceptance.json`，键是 agent_id。`POST /api/acceptance/{agent_id}` 用该专家声明的每项能力的验收题（`service/trials.json` 按能力编号取，没有题的能力记 60 分「无标准答案」）、以服务账号经 Gateway 调用、按 `trials.py` 的规则判分后写入；一项能力有几道题取平均，专家的分数取各能力中最低的。发布新版本后跑一次，选人时不再现场考。
    - `runs = {calls, ok, avg_s, check_pass}`：服务按 agent_id 从 4.2 的调用记录统计：`calls` 调用次数、`ok` 拿到正式结果的次数、`avg_s` 平均耗时、`check_pass` 下游核验步骤对它产出的通过率（没有核验过为 `null`）。
 3. **排名**（只对 `process` 能力）：同一族有几个版本都有资格时，只留最高版本（其余记 `superseded`）；再按 `acceptance.score` 降序 → `check_pass` 降序（`null` 排后）→ `ok/calls` 降序 → `avg_s` 升序 → `agent_id` 升序，取第一名。**负载不参与**。`data` 能力：取指定 family 有资格的最高版本，不排名；没有就这一步 `unfilled`，原因写清。
 
@@ -298,16 +303,24 @@ record = 有正式结果时 {instance, machine, model, elapsed_s, attempt, reuse
 
 ```
 {selection_id, kind:"explore"|"check", at, goal, catalog_version,
- initiator:{user_id, username, roles}|null, require_initiator,
- steps:[{key, title, capability, kind, depends_on, duty,
+ state:"running"|"done", notes:[str], explorer?,
+ initiator:{user_id, username, display_name, roles}|null, require_initiator,
+ steps:[{key, title, capability, capability_name, kind, family, owner, check, depends_on, duty,
+         state:"pending"|"scanning"|"ranked"|"done"|"empty",
          candidates:[{agent_id, family, version, display_name, avatar,
                       gates:{granted:true|false|"unknown", released:bool, online:bool},
                       evidence:{acceptance:{score, at, suite}|null, runs:{calls, ok, avg_s, check_pass}},
+                      review:{ok, problems:[str]}, instances:{online, total, load},
                       rank:int|null, decision:"chosen"|"rejected"|"superseded"|"ineligible", reason}],
-         chosen:{agent_id, family, version, display_name, avatar}|null, unfilled:str|null,
+         order:[agent_id], chosen:{agent_id, family, version, display_name, avatar}|null, unfilled:str|null,
          model_reason:str|null, model_overruled:bool}]}
 ```
 
+- 记录层：`state` 在选人结束时转 `done`；`notes` 写下发起人缺失、令牌核验失败这类影响「已开通」一关的情况；`explorer` 是实际完成选人的探索器（`loop-forest` 或 `built-in`），结束时写入。
+- `initiator.display_name`：发起人令牌（RDC 核验过的那一枚）里的 `name` 声明，没有时用 `given_name`、`family_name` 拼，再没有用 `username`。只给人看，判定只用 `user_id` 和 `roles`。
+- 步骤层：`capability_name` 是目录里的 `name`；`family`、`owner` 只对 `data` 能力有值（目录指定的族和负责团队），`process` 为 `null`；`check` 是目录的 `check`；`state` 是这一步的进度；`order` 是规则的排名（`data` 只有选中的那一位）。
+- 候选层：`review` 是 9.2 的名片核对；`instances` 是选人那一刻的在线实例数、曾登记实例数和忙碌占比（只展示，负载不参与排名）。
+- 探索视图 `GET /explore/{run_id}` 和就绪检查视图在步骤模式下另有 `selection_id` 和 `steps`（同上面的步骤）；按分支的 `stations` / `branches` 每项带 `step`、`capability`、`capability_name`。SSE `run.start` 的 `steps` 每项是 `{key, title, capability, capability_name}`。
 - `POST /api/selections/{selection_id}/replay` 用记录里的候选快照（三关结果、证据）重算排名 → `{same:bool, diff:[...]}`。
 - 编排图视图（4.2）新增 `selection_id`；节点新增 `version`、`capability`、`step`。
 
