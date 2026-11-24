@@ -12,10 +12,19 @@ Each Gateway call pops the next script; a script is a list of steps:
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
+import urllib.parse
 from typing import Any
 
 COMPLETED = "TASK_STATE_COMPLETED"
+
+
+def user_jwt(sub: str, n: int) -> str:
+    """An unsigned JWT-shaped user token (the provider only reads its subject)."""
+    def seg(d: dict[str, Any]) -> str:
+        return base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")
+    return f"{seg({'alg': 'none'})}.{seg({'sub': sub, 'preferred_username': 'wangmin', 'n': n})}.x"
 
 
 def status(event: dict[str, Any] | None = None, state: str = "TASK_STATE_WORKING", text: str = "") -> dict[str, Any]:
@@ -82,6 +91,7 @@ class FakeBus:
         self.scripts: list[list[tuple[Any, ...]]] = []
         self.calls: list[dict[str, Any]] = []
         self.token_calls = 0
+        self.token_forms: list[dict[str, str]] = []
         # Successive answers of the presence probe; the last one sticks.
         self.online: list[list[str]] = [["i-a"]]
         self.resolve_calls = 0
@@ -156,6 +166,16 @@ class FakeBus:
     ) -> None:
         if path == "/token":
             self.token_calls += 1
+            form = dict(urllib.parse.parse_qsl(body.decode()))
+            self.token_forms.append(form)
+            if form.get("grant_type") == "refresh_token":
+                # A user login: "dead" is a refresh token the identity provider no longer accepts.
+                if form.get("refresh_token") == "dead":
+                    await self._json(writer, 400, {"error": "invalid_grant"})
+                    return
+                await self._json(writer, 200, {"access_token": user_jwt("u-wangmin", self.token_calls),
+                                               "refresh_token": f"rt-{self.token_calls}", "expires_in": 3600})
+                return
             await self._json(writer, 200, {"access_token": f"tok-{self.token_calls}", "expires_in": 3600})
             return
         if path == "/api/activity":

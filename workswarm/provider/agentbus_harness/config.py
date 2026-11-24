@@ -39,6 +39,7 @@ HOST_KEYS = frozenset(
 # Config field -> variable name after the prefix.
 ENV_FALLBACKS = {
     "caller_config": "CALLER_CONFIG",
+    "user_login": "USER_LOGIN",
     "service_url": "SERVICE_URL",
     "failover_wait_s": "FAILOVER_WAIT_S",
     "read_idle_timeout_s": "READ_IDLE_TIMEOUT_S",
@@ -54,10 +55,13 @@ class AgentBusConfig:
     ``caller_config`` names the bus client file written by ``busctl.py clients``
     (``gateway_url, token_url, client_id, client_secret, subject`` plus
     ``rdc_url, registry_token, tenant``); the secret never lives in this object.
+    ``user_login`` names the login file ``busctl.py login <user>`` writes; when
+    set, expert calls carry that person's token instead of the client's own.
     """
 
     agent_id: str = ""
     caller_config: str = ""
+    user_login: str = ""
     service_url: str = "http://127.0.0.1:18300"
     # RDC drops an instance 15 s after its last heartbeat; a failed call waits at
     # most this long for the Gateway to stop routing to the dead instance.

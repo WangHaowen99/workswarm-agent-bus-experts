@@ -32,6 +32,7 @@ from a2a.types import (AgentCapabilities, AgentCard, AgentExtension, AgentInterf
                        TaskState)
 from fastapi import FastAPI
 
+from .caller import Caller, CallerRejected, CallerVerifier
 from .registrar import Registration
 from .roles import Role, load_role
 from .stream_profile import PROFILE, PROFILE_EXTENSION, to_value
@@ -44,11 +45,22 @@ class ExpertExecutor(AgentExecutor):
     """Bridge a Role's event stream onto the A2A event queue."""
 
     def __init__(self, role: Role, max_concurrency: int, machine: str = "",
-                 instance: Callable[[], str | None] = lambda: None) -> None:
+                 instance: Callable[[], str | None] = lambda: None,
+                 verifier: CallerVerifier | None = None) -> None:
         self.role = role
         self.slots = asyncio.Semaphore(max_concurrency)
         self.machine = machine
         self.instance = instance
+        self.verifier = verifier
+
+    async def _caller(self, context: RequestContext) -> Caller | None:
+        """The verified caller for roles that need one (raises CallerRejected), else None."""
+        if not self.role.requires_caller:
+            return None
+        if self.verifier is None:
+            raise CallerRejected("IDENTITY_UNCONFIGURED", "本专家没有配置身份核验")
+        state = context.call_context.state if context.call_context is not None else {}
+        return await self.verifier.verify((state or {}).get("headers") or {})
 
     async def _emit(self, updater: TaskUpdater, task: Any, event: dict[str, Any]) -> None:
         await updater.update_status(
@@ -63,6 +75,12 @@ class ExpertExecutor(AgentExecutor):
             task = new_task_from_user_message(context.message)
             await event_queue.enqueue_event(task)
         updater = TaskUpdater(event_queue, task.id, task.context_id)
+        try:
+            caller = await self._caller(context)
+        except CallerRejected as exc:
+            LOG.info("task %s rejected: %s", task.id, exc.code)
+            await updater.reject(new_message([Part(text=f"{exc.code}: {exc}")]))
+            return
         if self.slots.locked():
             LOG.info("task %s rejected: busy", task.id)
             await updater.reject(new_message([Part(text="BUSY: all slots of this instance are in use")]))
@@ -77,7 +95,8 @@ class ExpertExecutor(AgentExecutor):
             text: list[str] = []
             result: dict[str, Any] | None = None
             try:
-                async for event in self.role.run(context.get_user_input(), context.metadata):
+                kwargs = {"caller": caller} if self.role.requires_caller else {}
+                async for event in self.role.run(context.get_user_input(), context.metadata, **kwargs):
                     kind = event.get("type")
                     if kind == "final":
                         result = event.get("result")
@@ -132,8 +151,9 @@ def card_json(card: AgentCard) -> dict[str, Any]:
 
 
 def build_app(role: Role, card: AgentCard, max_concurrency: int, machine: str = "",
-              instance: Callable[[], str | None] = lambda: None) -> FastAPI:
-    handler = DefaultRequestHandler(agent_executor=ExpertExecutor(role, max_concurrency, machine, instance),
+              instance: Callable[[], str | None] = lambda: None,
+              verifier: CallerVerifier | None = None) -> FastAPI:
+    handler = DefaultRequestHandler(agent_executor=ExpertExecutor(role, max_concurrency, machine, instance, verifier),
                                     task_store=InMemoryTaskStore(), agent_card=card)
     app = FastAPI()
 
@@ -173,8 +193,9 @@ async def main_async(args: argparse.Namespace) -> None:
     url = f"http://{args.advertise_host}:{args.port}{RPC_PATH}"
     card = build_card(role, url)
     reg_box: dict[str, Registration] = {}
+    verifier = (CallerVerifier(bus["rdc_url"], bus["tenant"], role.agent_id) if role.requires_caller else None)
     app = build_app(role, card, args.max_concurrency, args.machine,
-                    lambda: reg_box["reg"].instance_id if "reg" in reg_box else None)
+                    lambda: reg_box["reg"].instance_id if "reg" in reg_box else None, verifier)
 
     reg = Registration(rdc_url=bus["rdc_url"], registry_token=bus["registry_token"], tenant=bus["tenant"],
                        agent_id=role.agent_id, address=args.advertise_host, port=args.port, endpoint_path=RPC_PATH,
@@ -198,6 +219,8 @@ async def main_async(args: argparse.Namespace) -> None:
     await stop.wait()
     server.should_exit = True
     await asyncio.gather(serving, registrar, return_exceptions=True)
+    if verifier is not None:
+        await verifier.aclose()
 
 
 def main() -> None:

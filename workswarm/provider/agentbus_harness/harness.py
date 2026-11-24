@@ -55,6 +55,7 @@ from .a2a import (
     Caller,
     GatewayError,
     TokenCache,
+    UserTokenCache,
     get_task,
     online_instances,
     open_stream,
@@ -105,7 +106,7 @@ class AgentBusHarness(SerializedTurnHarness):
         self._team_opener = team_opener or open_team
         self._agent_id = ""
         self._caller: Caller | None = None
-        self._tokens: TokenCache | None = None
+        self._tokens: TokenCache | UserTokenCache | None = None
         self._http: httpx.AsyncClient | None = None
         self._call: asyncio.Task[Any] | None = None
         self._last_attempt: Attempt | None = None
@@ -144,7 +145,16 @@ class AgentBusHarness(SerializedTurnHarness):
                 f"cannot read caller config: {type(exc).__name__}: {exc}",
                 error=_error("Agent Bus caller config is unreadable", code="CALLER_CONFIG_INVALID", category="config"),
             ) from exc
-        self._tokens = TokenCache(self._caller)
+        if self._config.user_login:
+            try:
+                self._tokens = UserTokenCache.shared(self._config.user_login)
+            except (OSError, ValueError) as exc:
+                raise ProviderStartupError(
+                    f"cannot read user login: {type(exc).__name__}: {exc}",
+                    error=_error("Agent Bus user login is unreadable", code="USER_LOGIN_INVALID", category="config"),
+                ) from exc
+        else:
+            self._tokens = TokenCache(self._caller)
         self._http = httpx.AsyncClient(
             trust_env=False, timeout=httpx.Timeout(30.0, connect=self._config.connect_timeout_s)
         )

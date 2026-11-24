@@ -1,7 +1,9 @@
 """Expert roles. A role turns one request into a stream of stream-profile events.
 
 ``run`` yields event dicts (see stream_profile) and ends with
-``{"type": "final", "text": ..., "result": {...}}``.
+``{"type": "final", "text": ..., "result": {...}}``. A role that sets
+``requires_caller`` only runs for a caller the host has verified with Agent Bus
+(see caller.py) and gets it as ``caller``; other roles get ``None``.
 """
 from __future__ import annotations
 
@@ -9,7 +11,10 @@ import importlib
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import TYPE_CHECKING, Any, AsyncIterator
+
+if TYPE_CHECKING:
+    from ..caller import Caller
 
 
 @dataclass
@@ -23,11 +28,13 @@ class Role:
     category: str = ""
     publisher: str = ""
     config: dict[str, Any] = field(default_factory=dict)
+    requires_caller: bool = False
 
     async def load(self) -> None:
         """Load models, data and tools before the instance starts serving."""
 
-    async def run(self, user_input: str, metadata: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
+    async def run(self, user_input: str, metadata: dict[str, Any],
+                  caller: "Caller | None" = None) -> AsyncIterator[dict[str, Any]]:
         raise NotImplementedError
         yield {}  # pragma: no cover
 
@@ -36,6 +43,7 @@ EXPERT_IDS = ("material", "finance-analyst", "fin-insight", "risk-analyst", "cap
               "writer", "numeric-checker", "citation-checker", "editor-in-chief", "disclosure-officer")
 ROLE_MODULES = {
     "demo": "expertbus_expert.roles.demo",
+    "customer-data": "expertbus_expert.roles.customer",
     **{rid: "expertbus_expert.roles.experts" for rid in EXPERT_IDS},
 }
 

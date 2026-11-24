@@ -1,5 +1,6 @@
 # expert host (A2A server, registrar, model client)
 a2a-sdk[http-server]==1.0.0
+grpcio  # a2a-sdk 1.0.0 imports grpc from its JSON-RPC routes
 fastapi
 uvicorn
 httpx

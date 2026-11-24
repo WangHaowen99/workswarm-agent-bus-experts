@@ -22,7 +22,8 @@ from openjiuwen.harness_protocol import (
     TurnLifecycleEvent,
 )
 
-from agentbus_harness import AgentBusConfig, AgentBusHarness
+import fake_bus
+from agentbus_harness import AgentBusConfig, AgentBusHarness, a2a
 from agentbus_harness.inputs import Signal, Upstream
 from agentbus_harness.team import Completion, TeamTask
 
@@ -109,7 +110,7 @@ def make(
     **cfg: Any,
 ) -> AgentBusHarness:
     monkeypatch.delenv("OPENJIUWEN_TEAM_JOIN", raising=False)
-    for var in ("EXPERT_AGENT_ID", "AGENTBUS_AGENT_ID", "AGENTBUS_CALLER_CONFIG", "AGENTBUS_SERVICE_URL"):
+    for var in ("EXPERT_AGENT_ID", "AGENTBUS_AGENT_ID", "AGENTBUS_CALLER_CONFIG", "AGENTBUS_SERVICE_URL", "AGENTBUS_USER_LOGIN"):
         monkeypatch.delenv(var, raising=False)
     caller = tmp_path / "caller.json"
     caller.write_text(json.dumps(bus.caller()), encoding="utf-8")
@@ -562,3 +563,49 @@ async def test_nothing_runs_without_the_service(tmp_path: Path, monkeypatch: pyt
     assert end.kind is TurnEventKind.FAILED and end.result.error.code == "CONTROL_UNAVAILABLE"
     assert bus.calls == [] and team.completed == []
 
+
+
+def login_file(tmp_path: Path, bus: FakeBus, refresh: str = "rt-0") -> Path:
+    path = tmp_path / "login.json"
+    path.write_text(json.dumps({"token_url": bus.url + "/token", "client_id": "expert-bus-login",
+                                "refresh_token": refresh, "username": "wangmin", "user_id": "u-wangmin"}))
+    return path
+
+
+@pytest.fixture(autouse=True)
+def _fresh_logins() -> None:
+    a2a._USER_LOGINS.clear()
+
+
+async def test_user_login_makes_calls_for_that_person(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with FakeBus() as bus:
+        bus.scripts = [run(), run()]
+        login = login_file(tmp_path, bus)
+        harness = make(bus, tmp_path, monkeypatch, env_extra={"AGENTBUS_USER_LOGIN": str(login)})
+        await harness.start(context())
+        for text in ("第一件事", "第二件事"):
+            assert terminal(await run_turn(harness, text)).kind is TurnEventKind.FINISHED
+        await harness.stop()
+    # one refresh, reused for both calls; the user's own token and subject go to the Gateway
+    assert [f["grant_type"] for f in bus.token_forms] == ["refresh_token"]
+    assert bus.token_forms[0] == {"grant_type": "refresh_token", "client_id": "expert-bus-login", "refresh_token": "rt-0"}
+    for call in bus.calls:
+        assert call["headers"]["authorization"] == "Bearer " + fake_bus.user_jwt("u-wangmin", 1)
+        assert call["headers"]["x-user-id"] == "u-wangmin"
+    saved = json.loads(login.read_text())
+    assert saved["refresh_token"] == "rt-1" and oct(login.stat().st_mode & 0o777) == "0o600"  # rotated, kept private
+
+
+async def test_an_ended_login_fails_the_turn_instead_of_using_the_service_account(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with FakeBus() as bus:
+        bus.scripts = [run()]
+        harness = make(bus, tmp_path, monkeypatch,
+                       env_extra={"AGENTBUS_USER_LOGIN": str(login_file(tmp_path, bus, refresh="dead"))})
+        await harness.start(context())
+        end = terminal(await run_turn(harness, "第一件事"))
+        await harness.stop()
+    assert end.kind is TurnEventKind.FAILED
+    assert end.result.error.code == "LOGIN_EXPIRED" and end.result.error.category == "auth_required"
+    assert bus.calls == [] and [f["grant_type"] for f in bus.token_forms] == ["refresh_token"]

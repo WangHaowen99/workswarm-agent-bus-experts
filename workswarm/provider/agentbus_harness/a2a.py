@@ -13,8 +13,10 @@ Every loopback call bypasses proxies (``trust_env=False`` on the client).
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
+import os
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -118,13 +120,22 @@ def http_error(status: int, body: bytes) -> GatewayError:
 
 
 class TokenCache:
-    """One client-credentials token, refreshed 30 s before it expires."""
+    """One client-credentials token, refreshed 30 s before it expires.
+
+    Calls made with it are the bus client's own (``subject`` = its service
+    account): fine for experts every member may use, refused by experts that
+    serve each user their own data (contracts §8).
+    """
 
     def __init__(self, caller: Caller) -> None:
         self._caller = caller
         self._token = ""
         self._expires = 0.0
         self._lock = asyncio.Lock()
+
+    @property
+    def subject(self) -> str:
+        return self._caller.subject
 
     def invalidate(self) -> None:
         self._token, self._expires = "", 0.0
@@ -161,6 +172,93 @@ class TokenCache:
             return self._token
 
 
+def _claims(token: str) -> dict[str, Any]:
+    """JWT payload, unchecked: only used to name the token's own subject (the Gateway verifies it)."""
+    parts = token.split(".")
+    if len(parts) != 3:
+        return {}
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+    except (ValueError, UnicodeDecodeError):
+        return {}
+    return claims if isinstance(claims, dict) else {}
+
+
+_USER_LOGINS: dict[str, UserTokenCache] = {}
+
+
+class UserTokenCache:
+    """The login of the person using this WorkSwarm, so experts see who the call is for.
+
+    ``path`` is the file ``busctl.py login <user>`` writes (``token_url``,
+    ``client_id``, ``refresh_token``): one person, one WorkSwarm. Access tokens
+    are refreshed 30 s before they expire; a rotated refresh token is written
+    back so a restart keeps the login. A refused refresh means the login is
+    over: the call fails (``LOGIN_EXPIRED``) instead of falling back to the
+    service account.
+    """
+
+    def __init__(self, path: str) -> None:
+        self._path = Path(path).expanduser()
+        raw = json.loads(self._path.read_text(encoding="utf-8"))
+        missing = [k for k in ("token_url", "client_id", "refresh_token") if not raw.get(k)]
+        if missing:
+            raise ValueError(f"{path} lacks {', '.join(missing)}")
+        self._raw = raw
+        self._token = ""
+        self._expires = 0.0
+        self.subject = str(raw.get("user_id") or "")
+        self.username = str(raw.get("username") or "")
+        self._lock = asyncio.Lock()
+
+    @classmethod
+    def shared(cls, path: str) -> UserTokenCache:
+        """One cache per login file in this process: every member refreshes the same login."""
+        key = str(Path(path).expanduser().resolve())
+        if key not in _USER_LOGINS:
+            _USER_LOGINS[key] = cls(key)
+        return _USER_LOGINS[key]
+
+    def invalidate(self) -> None:
+        self._token, self._expires = "", 0.0
+
+    async def get(self, http: httpx.AsyncClient) -> str:
+        async with self._lock:
+            if self._token and time.monotonic() < self._expires:
+                return self._token
+            try:
+                response = await http.post(self._raw["token_url"], timeout=10, data={
+                    "grant_type": "refresh_token", "client_id": self._raw["client_id"],
+                    "refresh_token": self._raw["refresh_token"]})
+            except httpx.HTTPError as exc:
+                raise GatewayError(
+                    f"token endpoint unreachable: {type(exc).__name__}", code="TOKEN_UNREACHABLE", retryable=True
+                ) from exc
+            if response.status_code >= 500:
+                raise GatewayError(f"token endpoint HTTP {response.status_code}",
+                                   code=f"TOKEN_HTTP_{response.status_code}", retryable=True)
+            if response.status_code >= 400:
+                raise GatewayError(
+                    f"Agent Bus login of {self.username or 'this user'} has ended; log in again (busctl.py login)",
+                    code="LOGIN_EXPIRED", retryable=False, category="auth_required")
+            payload = response.json()
+            token = str(payload["access_token"])
+            self.subject = str(_claims(token).get("sub") or self.subject)
+            rotated = payload.get("refresh_token")
+            if rotated and rotated != self._raw["refresh_token"]:
+                self._raw = {**self._raw, "refresh_token": rotated}
+                self._save()
+            self._token = token
+            self._expires = time.monotonic() + max(0.0, float(payload.get("expires_in") or 60) - 30)
+            return self._token
+
+    def _save(self) -> None:
+        tmp = self._path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self._raw, indent=2), encoding="utf-8")
+        tmp.chmod(0o600)
+        os.replace(tmp, self._path)
+
+
 def request_body(brief: str, metadata: dict[str, Any]) -> dict[str, Any]:
     message: dict[str, Any] = {"messageId": str(uuid.uuid4()), "role": "ROLE_USER", "parts": [{"text": brief}]}
     if metadata:
@@ -171,7 +269,7 @@ def request_body(brief: str, metadata: dict[str, Any]) -> dict[str, Any]:
 async def open_stream(
     http: httpx.AsyncClient,
     caller: Caller,
-    tokens: TokenCache,
+    tokens: TokenCache | UserTokenCache,
     agent_id: str,
     body: dict[str, Any],
     *,
@@ -185,7 +283,7 @@ async def open_stream(
     for refresh in (False, True):
         headers = {
             "Authorization": "Bearer " + await tokens.get(http),
-            "X-User-ID": caller.subject,
+            "X-User-ID": tokens.subject,
             "Accept": "text/event-stream",
             "Content-Type": "application/json",
         }

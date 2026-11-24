@@ -1,0 +1,13 @@
+{
+  "_note": "演示用的登录用户和 Agent Bus 角色（虚构人员）。busctl users 按此建 Keycloak 用户、同步到 RDC、设角色可调用的专家；密码只在 .local/bus/users.json。",
+  "users": [
+    {"username": "wangmin", "name": "王敏", "roles": ["customer-manager"]},
+    {"username": "liqiang", "name": "李强", "roles": ["risk-manager"]},
+    {"username": "intern", "name": "实习生", "roles": ["intern"]}
+  ],
+  "roles": {
+    "customer-manager": {"name": "客户经理", "agents": ["customer-data"]},
+    "risk-manager": {"name": "风险经理", "agents": ["customer-data"]},
+    "intern": {"name": "实习生", "agents": []}
+  }
+}

@@ -9,6 +9,9 @@ otherwise intercept 127.0.0.1 traffic.
     python bus/busctl.py configure   # rdc.properties / gateway.properties
     python bus/busctl.py grant AGENT_ID...   # let the caller invoke these agents
     python bus/busctl.py clients     # expert.json / caller.json for other components
+    python bus/busctl.py users       # demo login users, their roles and what each role may call
+    python bus/busctl.py token USER  # print a fresh login token of a demo user (a secret)
+    python bus/busctl.py login USER  # log this WorkSwarm in as USER (.local/bus/login.json)
     python bus/busctl.py status
 """
 from __future__ import annotations
@@ -29,6 +32,8 @@ TENANT = "expert-bus"
 AUDIENCE = "expert-bus"
 CALLER, ADMIN, INTROSPECT = "expert-bus-caller", "expert-bus-admin", "expert-bus-introspect"
 EXECUTOR_ROLE = "expert-bus-executor"
+LOGIN = "expert-bus-login"  # public client the demo users log in with (password grant: demo only)
+DEMO_USERS = Path(__file__).resolve().parent / "demo_users.json"
 
 
 def session() -> requests.Session:
@@ -189,8 +194,8 @@ def admin_session(sec: dict, ident: dict) -> tuple[requests.Session, str]:
     return s, endpoints(sec)["rdc"] + "/v2/authorization/admin"
 
 
-def cmd_grant(args: argparse.Namespace) -> None:
-    sec, ident = load("secrets.json"), load("identity.json")
+def rdc_admin(sec: dict, ident: dict):
+    """A caller for RDC's authorization admin API: call(method, path, body=None, allowed=())."""
     s, base = admin_session(sec, ident)
 
     def call(method: str, path: str, body: object = None, allowed: tuple = ()):
@@ -200,6 +205,12 @@ def cmd_grant(args: argparse.Namespace) -> None:
         if not r.ok:
             raise RuntimeError(f"rdc admin {method} {path}: HTTP {r.status_code} {r.text[:400]}")
         return r.json() if r.content else None
+    return call
+
+
+def cmd_grant(args: argparse.Namespace) -> None:
+    sec, ident = load("secrets.json"), load("identity.json")
+    call = rdc_admin(sec, ident)
 
     subject = ident["clients"][CALLER]["subject"]
     call("POST", "/users:sync", {"mode": "INCREMENTAL", "iamDomain": ident["issuer"], "removedUserIds": [],
@@ -244,6 +255,132 @@ def cmd_clients(args: argparse.Namespace) -> None:
     print(json.dumps({"written": ["expert.json", "caller.json"]}))
 
 
+def kc_admin(sec: dict):
+    """A caller for Keycloak's admin API on the expert-bus realm: call(method, path, body=None, ok=...)."""
+    ep = endpoints(sec)
+    s = session()
+    token = s.post(ep["keycloak"] + "/realms/master/protocol/openid-connect/token", timeout=15,
+                   data={"client_id": "admin-cli", "grant_type": "password",
+                         "username": "expert-bus-admin", "password": sec["kc_admin_password"]})
+    token.raise_for_status()
+    s.headers["Authorization"] = "Bearer " + token.json()["access_token"]
+    base = f"{ep['keycloak']}/admin/realms/{REALM}"
+
+    def call(method: str, path: str, body: object | None = None, ok: tuple = (200, 201, 204), **params):
+        r = s.request(method, base + path, json=body, params=params or None, timeout=15)
+        if r.status_code not in ok:
+            raise RuntimeError(f"keycloak {method} {path}: HTTP {r.status_code} {r.text[:300]}")
+        return r.json() if r.content else None
+    return call
+
+
+def cmd_users(_: argparse.Namespace) -> None:
+    """Make bus/demo_users.json true: login users in Keycloak, the same users and roles in RDC,
+    and exactly the listed agents for each listed role. Passwords stay in .local/bus/users.json."""
+    sec, ident = load("secrets.json"), load("identity.json")
+    spec = json.loads(DEMO_USERS.read_text(encoding="utf-8"))
+    path = LOCAL / "users.json"
+    stored = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    kc = kc_admin(sec)
+    found = kc("GET", "/clients", clientId=LOGIN)
+    if not found:
+        kc("POST", "/clients", {"clientId": LOGIN, "enabled": True, "publicClient": True, "protocol": "openid-connect",
+                                "directAccessGrantsEnabled": True, "standardFlowEnabled": False,
+                                "fullScopeAllowed": False})
+        found = kc("GET", "/clients", clientId=LOGIN)
+    uid = found[0]["id"]
+    mappers = kc("GET", f"/clients/{uid}/protocol-mappers/models")
+    # The same two audiences as the service clients: the bus, and the introspection client.
+    for name, cfg in (("bus-audience", {"included.custom.audience": AUDIENCE}),
+                      ("introspect-audience", {"included.client.audience": INTROSPECT})):
+        if not any(m["name"] == name for m in mappers):
+            kc("POST", f"/clients/{uid}/protocol-mappers/models", {
+                "name": name, "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+                "config": {**cfg, "access.token.claim": "true", "id.token.claim": "false",
+                           "introspection.token.claim": "true"}})
+    for u in spec["users"]:
+        name = u["username"]
+        got = kc("GET", "/users", username=name, exact="true")
+        if not got:
+            kc("POST", "/users", {"username": name, "enabled": True, "emailVerified": True, "firstName": u["name"],
+                                  "lastName": "-", "email": f"{name}@example.com", "requiredActions": []})
+            got = kc("GET", "/users", username=name, exact="true")
+        entry = stored.setdefault(name, {})
+        entry["id"] = got[0]["id"]
+        entry.setdefault("password", secrets.token_urlsafe(18))
+        kc("PUT", f"/users/{entry['id']}/reset-password", {"type": "password", "value": entry["password"],
+                                                          "temporary": False})
+    save("users.json", stored)
+
+    # RDC refuses grants to agents it has never seen ("register first, grant later").
+    r = session().get(endpoints(sec)["rdc"] + "/v2/agents?limit=500", timeout=10,
+                      headers={"Authorization": "Bearer " + sec["registry_token"], "X-Tenant-ID": TENANT})
+    r.raise_for_status()
+    known = {a.get("agentId") or a.get("name") for a in r.json().get("items", r.json().get("agents", []))}
+    pending = sorted({a for role in spec["roles"].values() for a in role["agents"]} - known)
+    call = rdc_admin(sec, ident)
+    call("POST", "/users:sync", {"mode": "INCREMENTAL", "iamDomain": ident["issuer"], "removedUserIds": [],
+                                 "users": [{"userId": stored[u["username"]]["id"], "displayName": u["name"],
+                                            "status": "ACTIVE"} for u in spec["users"]]})
+    for rid, role in spec["roles"].items():
+        if call("GET", "/roles/" + rid, allowed=(404,)) is None:
+            call("POST", "/roles", {"roleId": rid, "name": role["name"], "enabled": True, "remark": "expert-bus demo"})
+        want = set(role["agents"]) & known
+        cur = call("GET", f"/roles/{rid}/agents")
+        if {e["agentId"] for e in cur.get("entries", [])} != want:
+            call("PUT", f"/roles/{rid}/agents", {"entries": [{"agentId": a} for a in sorted(want)],
+                                                 "expectedRevision": cur["revision"]})
+    for u in spec["users"]:
+        user_id = stored[u["username"]]["id"]
+        cur = call("GET", f"/users/{user_id}/roles")
+        if {e["roleId"] for e in cur.get("entries", [])} != set(u["roles"]):
+            call("PUT", f"/users/{user_id}/roles", {"entries": [{"roleId": r} for r in sorted(u["roles"])],
+                                                    "expectedRevision": cur["revision"]})
+    print(json.dumps({"users": {u["username"]: {"user_id": stored[u["username"]]["id"], "roles": u["roles"]}
+                                for u in spec["users"]},
+                      "not_registered_yet": pending}, ensure_ascii=False))
+    if pending:
+        print("start these experts, then run busctl users again: " + ", ".join(pending), file=sys.stderr)
+
+
+def user_token(username: str) -> str:
+    """A fresh login token of a demo user (password grant against the login client)."""
+    users = load("users.json")
+    if username not in users:
+        raise SystemExit(f"unknown demo user {username!r}; run busctl users first")
+    r = session().post(load("identity.json")["token_url"], timeout=15, data={
+        "grant_type": "password", "client_id": LOGIN, "username": username, "password": users[username]["password"]})
+    r.raise_for_status()
+    return r.json()["access_token"]
+
+
+def cmd_token(args: argparse.Namespace) -> None:
+    print(user_token(args.user))
+
+
+def cmd_login(args: argparse.Namespace) -> None:
+    """Write the login file the agentbus member provider reads (AGENTBUS_USER_LOGIN).
+
+    One person per WorkSwarm: every expert call this WorkSwarm makes then carries
+    that person's token. The provider refreshes it and writes rotated refresh
+    tokens back; when the login session ends, run this again.
+    """
+    users, ident = load("users.json"), load("identity.json")
+    if args.user not in users:
+        raise SystemExit(f"unknown demo user {args.user!r}; run busctl users first")
+    r = session().post(ident["token_url"], timeout=15, data={
+        "grant_type": "password", "client_id": LOGIN, "username": args.user, "password": users[args.user]["password"]})
+    r.raise_for_status()
+    payload = r.json()
+    token_url = ident["token_url"].replace("127.0.0.1", args.host) if args.host else ident["token_url"]
+    out = Path(args.out) if args.out else LOCAL / "login.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({"token_url": token_url, "client_id": LOGIN, "refresh_token": payload["refresh_token"],
+                               "username": args.user, "user_id": users[args.user]["id"]}, indent=2), encoding="utf-8")
+    out.chmod(0o600)
+    print(json.dumps({"login": str(out), "user": args.user}))
+
+
 def cmd_status(_: argparse.Namespace) -> None:
     sec = load("secrets.json")
     ep = endpoints(sec)
@@ -273,10 +410,18 @@ def main() -> None:
     g.add_argument("agents", nargs="+")
     c = sub.add_parser("clients")
     c.add_argument("--host", default="")
+    sub.add_parser("users")
+    t = sub.add_parser("token")
+    t.add_argument("user")
+    lg = sub.add_parser("login")
+    lg.add_argument("user")
+    lg.add_argument("--out", default="", help="login file (default .local/bus/login.json)")
+    lg.add_argument("--host", default="", help="rewrite 127.0.0.1 in the token URL, as clients --host does")
     sub.add_parser("status")
     args = p.parse_args()
     {"init": cmd_init, "identity": cmd_identity, "configure": cmd_configure, "grant": cmd_grant,
-     "clients": cmd_clients, "status": cmd_status}[args.cmd](args)
+     "clients": cmd_clients, "users": cmd_users, "token": cmd_token,
+     "login": cmd_login, "status": cmd_status}[args.cmd](args)
 
 
 if __name__ == "__main__":
