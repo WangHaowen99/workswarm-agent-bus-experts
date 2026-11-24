@@ -167,3 +167,19 @@ def test_executor_verifies_before_running_and_rejects_without_identity():
     assert state == "TASK_STATE_REJECTED" and text.startswith("IDENTITY_MISSING") and "BUSY" not in text
     unconfigured = execute(ExpertExecutor(role, 1), headers_for(WANGMIN, "wangmin"))
     assert states(unconfigured)[-1] == ("TASK_STATE_REJECTED", "IDENTITY_UNCONFIGURED: 本专家没有配置身份核验")
+
+
+def test_verify_passes_the_conversation_on_so_both_audit_records_name_the_same_node():
+    seen: list[dict[str, Any]] = []
+    t = rdc({WANGMIN: ["customer-manager"]}, {WANGMIN}, seen)
+
+    async def go() -> None:
+        v = CallerVerifier("http://rdc", "expert-bus", "customer-data", transport=t)
+        try:
+            await v.verify(headers_for(WANGMIN, "wangmin"), conversation_id="eb-g1a2b3c-data-customer-data-1")
+            await v.verify(headers_for(WANGMIN, "wangmin"))
+        finally:
+            await v.aclose()
+    asyncio.run(go())
+    assert seen[0]["body"]["conversationId"] == "eb-g1a2b3c-data-customer-data-1"
+    assert "conversationId" not in seen[1]["body"]

@@ -71,15 +71,18 @@ class CallerVerifier:
     async def aclose(self) -> None:
         await self._client.aclose()
 
-    async def verify(self, headers: Mapping[str, str]) -> Caller:
+    async def verify(self, headers: Mapping[str, str], conversation_id: str = "") -> Caller:
+        """``conversation_id`` (the call's A2A contextId) is recorded with RDC's audit entry of this check."""
         h = {k.lower(): v for k, v in headers.items()}
         user_id, bearer = h.get(USER_HEADER, "").strip(), h.get(TOKEN_HEADER, "").strip()
         if not user_id or not bearer.startswith("Bearer "):
             raise CallerRejected("IDENTITY_MISSING", "这次调用没有带用户身份，只接受经 Agent Gateway 转来的调用")
+        check = {"requestId": str(uuid.uuid4()), "targetAgentIds": [self.agent_id], "operation": "invoke"}
+        if conversation_id:
+            check["conversationId"] = conversation_id[:256]
         try:
-            r = await self._client.post(self.url, json={
-                "requestId": str(uuid.uuid4()), "targetAgentIds": [self.agent_id], "operation": "invoke"},
-                headers={"x-tenant-id": self.tenant, USER_HEADER: user_id, TOKEN_HEADER: bearer})
+            r = await self._client.post(self.url, json=check, headers={
+                "x-tenant-id": self.tenant, USER_HEADER: user_id, TOKEN_HEADER: bearer})
         except httpx.HTTPError as exc:
             raise CallerRejected("IAM_UNAVAILABLE", f"无法向 Agent Bus 核验身份：{type(exc).__name__}") from exc
         try:

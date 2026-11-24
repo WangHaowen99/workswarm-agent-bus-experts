@@ -19,7 +19,7 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, AsyncIterator
 
-from . import Role
+from . import Role, skill
 
 if TYPE_CHECKING:
     from ..caller import Caller
@@ -104,8 +104,6 @@ def create(config: dict[str, Any]) -> Role:
     return CustomerData(
         agent_id="customer-data", display_name="客户资料专家",
         description="按调用者的数据范围查询分行对公客户台账：客户经理只看本人管户，风险经理看全分行。",
-        skills=[{"id": "overdue", "name": "逾期客户", "description": "列出数据范围内贷款逾期的客户",
-                 "tags": ["station:查数"]},
-                {"id": "profile", "name": "客户概况", "description": "查指定客户的贷款余额、逾期和五级分类",
-                 "tags": ["station:查数"]}],
+        skills=[skill("customer.overdue@1", "列出数据范围内贷款逾期的客户，按逾期天数排序", "查数"),
+                skill("customer.profile@1", "查指定客户的贷款余额、逾期天数和五级分类", "查数")],
         avatar="Team-2", category="查数", publisher="数据管理部", requires_caller=True, config=config)

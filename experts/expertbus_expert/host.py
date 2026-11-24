@@ -60,7 +60,10 @@ class ExpertExecutor(AgentExecutor):
         if self.verifier is None:
             raise CallerRejected("IDENTITY_UNCONFIGURED", "本专家没有配置身份核验")
         state = context.call_context.state if context.call_context is not None else {}
-        return await self.verifier.verify((state or {}).get("headers") or {})
+        # The A2A contextId names the caller's conversation (expert-bus: the graph node, contracts §9.7);
+        # passing it on ties this check's audit record to the Gateway's record of the same call.
+        return await self.verifier.verify((state or {}).get("headers") or {},
+                                          conversation_id=getattr(context, "context_id", None) or "")
 
     async def _emit(self, updater: TaskUpdater, task: Any, event: dict[str, Any]) -> None:
         await updater.update_status(
@@ -125,12 +128,18 @@ class ExpertExecutor(AgentExecutor):
             await TaskUpdater(event_queue, context.current_task.id, context.current_task.context_id).cancel()
 
 
-def build_card(role: Role, url: str) -> AgentCard:
+def profile_params(role: Role, max_concurrency: int) -> dict[str, Any]:
+    """The profile extension's params (contracts §2, §9.2): display, owning team, family, capacity."""
+    return {"display_name": role.display_name, "avatar": role.avatar, "category": role.category,
+            "stream_profile": PROFILE, "publisher": role.publisher, "owner": role.publisher,
+            "family": role.family, "contact": role.contact, "max_concurrency": max_concurrency}
+
+
+def build_card(role: Role, url: str, max_concurrency: int = 1) -> AgentCard:
     # RDC requires card.name == agentId; the human-facing profile rides in an extension.
     from google.protobuf import struct_pb2
     params = struct_pb2.Struct()
-    params.update({"display_name": role.display_name, "avatar": role.avatar, "category": role.category,
-                   "stream_profile": PROFILE, "publisher": role.publisher})
+    params.update(profile_params(role, max_concurrency))
     return AgentCard(
         name=role.agent_id,
         description=role.description,
@@ -191,7 +200,7 @@ async def main_async(args: argparse.Namespace) -> None:
     await role.load()
     load_seconds = round(asyncio.get_running_loop().time() - started, 2)
     url = f"http://{args.advertise_host}:{args.port}{RPC_PATH}"
-    card = build_card(role, url)
+    card = build_card(role, url, args.max_concurrency)
     reg_box: dict[str, Registration] = {}
     verifier = (CallerVerifier(bus["rdc_url"], bus["tenant"], role.agent_id) if role.requires_caller else None)
     app = build_app(role, card, args.max_concurrency, args.machine,

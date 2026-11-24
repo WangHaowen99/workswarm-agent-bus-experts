@@ -104,13 +104,14 @@ def test_agent_loop_reports_bad_tool_arguments(index):
     assert end["ok"] is False and "JSON" in end["result"]
 
 
-def test_all_twelve_roles_have_profile_and_skills():
-    assert set(EXPERT_IDS) == set(SPECS) and len(EXPERT_IDS) == 12
+def test_all_report_roles_have_profile_and_skills():
+    assert set(EXPERT_IDS) == set(SPECS) and len(EXPERT_IDS) == 14
     for rid in EXPERT_IDS:
         role = load_role(rid)
         assert role.agent_id == rid and role.display_name and role.description.endswith("。")
-        assert 2 <= len(role.skills) <= 3
-        assert all(f"station:{SPECS[rid].station}" in s["tags"] for s in role.skills)
+        assert 1 <= len(role.skills) <= 3
+        station_tags = [f"station:{SPECS[rid].station}"] if SPECS[rid].six_station else []
+        assert all(s["tags"] == station_tags for s in role.skills)
         card = card_json(build_card(role, "http://h:1/a2a/jsonrpc/"))
         assert card["name"] == rid and card["capabilities"]["streaming"] is True
         ext = card["capabilities"]["extensions"][0]
