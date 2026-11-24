@@ -15,6 +15,7 @@ import html
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
+from urllib.parse import urlsplit
 
 from mcp.server.apps import APP_MIME_TYPE, Apps
 from mcp.server.mcpserver import Context, MCPServer
@@ -181,12 +182,16 @@ def unfilled_lines(steps: list[dict[str, Any]]) -> list[str]:
 
 
 def build_mcp(s: "Services") -> MCPServer:
-    origin = s.settings.public_url.rstrip("/")
+    base = s.settings.public_url.rstrip("/")
+    # The CSP names the origin: a source with a path matches only that exact path, and the cards fetch below it
+    # (<base>/api/...) when the service is published under a path behind a shared port.
+    parts = urlsplit(base)
+    origin = f"{parts.scheme}://{parts.netloc}"
     apps = Apps()
     csp_meta = {"ui": {"csp": {"connectDomains": [origin], "resourceDomains": [origin]}}}
     for uri, file, title in ((EXPLORE_URI, "explore.html", "组队探索"), (READINESS_URI, "readiness.html", "就绪检查")):
         apps.add_resource(CardResource(uri=uri, name=uri.rsplit("/", 1)[-1], title=title, mime_type=APP_MIME_TYPE,
-                                       meta=csp_meta, path=s.settings.cards_dir / file, base_url=origin))
+                                       meta=csp_meta, path=s.settings.cards_dir / file, base_url=base))
 
     def capabilities() -> list[dict[str, Any]]:
         return load_capabilities(getattr(s.settings, "capabilities_path", None))

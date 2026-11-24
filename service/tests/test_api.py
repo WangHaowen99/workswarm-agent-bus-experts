@@ -132,6 +132,17 @@ async def test_events_stream_is_sse(services):
     await gen.aclose()
 
 
+async def test_card_csp_allows_a_public_url_under_a_path(services):
+    # Behind one port the service sits under a path; the cards fetch <public_url>/api/..., and a CSP source
+    # with a path matches only that exact path, so the CSP names the origin while the cards keep the path.
+    services.settings.public_url = "http://127.0.0.1:5196/eb/"
+    async with Client(build_mcp(services)) as c:
+        card = (await c.read_resource("ui://expert-bus/explore")).contents[0]
+    assert card.meta["ui"]["csp"] == {"connectDomains": ["http://127.0.0.1:5196"],
+                                      "resourceDomains": ["http://127.0.0.1:5196"]}
+    assert '<meta name="expert-bus-base" content="http://127.0.0.1:5196/eb">' in card.text
+
+
 async def test_mcp_tools_and_cards(services, rdc, gateway, tmp_path):
     seed_team_market(rdc)
     gateway.answers = {"finance-analyst": "3658.6 8.9%", "fin-insight": "?"}

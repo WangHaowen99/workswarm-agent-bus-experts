@@ -86,7 +86,7 @@ JSON，UTF-8。时间用 ISO8601 + 毫秒，持续时间用秒（float）。
 
 - `explore.event`（SSE，均带 `run_id`、`seq`）：`run.start {goal, stations, explorer}` → `station.start {station, branch_id}` → `candidate {station, branch_id, candidate}` → `trial.start {station, branch_id, agent_id, question}` → `trial.done {station, branch_id, agent_id, trial, instance, machine}` → `decision {station, branch_id, agent_id, decision, reason}` → `station.done {station, branch_id, state, chosen:[agent_id]}` → `run.done {state, roster}`。
 - `check.event`（均带 `check_id`、`seq`）：`check.start {team_id, stations}` → `member {station, agent_id, status, online, machine, detail}`；离线工位先 `branch.start {station, branch_id, replacing}`，再走一遍上面的 explore 事件类型，最后 `member {..., status:"replaced", replacement}`；结束 `check.done {state, roster, pending_decision}`，应用后 `check.applied {mode, team_id}`。
-- 卡片从 `<meta name="expert-bus-base">` 取服务地址；`GET /api/cards/{name}` 可在浏览器里直接预览卡片。
+- 卡片从 `<meta name="expert-bus-base">` 取服务地址，即浏览器能访问到的 `EXPERT_BUS_PUBLIC_URL`（默认 `http://127.0.0.1:18300`）。它可以带路径，例如和 WorkSwarm 共用一个端口时由反向代理挂在 `/eb` 下；`GET /api/cards/{name}` 可在浏览器里直接预览卡片。
 - `POST /api/activity` `{instance_id, busy, session_id, task_title}`：成员插件开始/结束一轮时上报，是 `busy`、`current`、`load` 的唯一来源。
 - `POST /api/stop` `{agent_id, machine_id}` 停实例。
 - `card_digest` 计算时去掉 `supportedInterfaces`（各实例地址不同）。
@@ -185,7 +185,7 @@ record = 有正式结果时 {instance, machine, model, elapsed_s, attempt, reuse
 
 ## 6. 给团队负责人的 MCP 工具（服务 `/mcp`）
 
-工具返回的 `_meta.ui.resourceUri` 指向卡片；卡片是单文件 HTML（`text/html;profile=mcp-app`），`_meta.ui.csp.connectDomains` 包含 `http://127.0.0.1:18300`，卡片自己拉 `/api/explore/{id}` 或 `/api/checks/{id}`、`/api/plans/...` 和 `/api/events` 做实时动画。
+工具返回的 `_meta.ui.resourceUri` 指向卡片；卡片是单文件 HTML（`text/html;profile=mcp-app`），`_meta.ui.csp.connectDomains` 和 `resourceDomains` 是 `EXPERT_BUS_PUBLIC_URL` 的来源（协议、主机和端口，不带路径：CSP 里带路径的来源只匹配那一个路径），卡片自己拉 `/api/explore/{id}` 或 `/api/checks/{id}`、`/api/plans/...` 和 `/api/events` 做实时动画。
 
 负责人分两轮：`wait_team` / `wait_check` 只交回编排图的 `plan_id` 和一句 `say`，这时不拉人、不建任务；用户在卡片上确认后，`start_plan` 才交回要拉入的成员和要建的任务。
 
