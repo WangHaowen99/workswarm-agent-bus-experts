@@ -6,6 +6,9 @@ recent (~15 s), carries no address and no heartbeat time, so:
 - the machine of an instance is its RDC `region` (experts set it to the node name);
 - exact heartbeat times come from node agents (host stdout) and from /connect's
   own registrar; for other instances `last_heartbeat_s` is "last seen in RDC".
+
+Every card is checked against the capability catalog when it is synced (§9.2);
+the result rides on the profile (`review`) and on GET /experts.
 """
 from __future__ import annotations
 
@@ -20,7 +23,7 @@ from typing import Any
 
 import httpx
 
-from .catalog import Profile, order_key, parse_card
+from .catalog import CapabilityCatalog, Profile, order_key, parse_card, review
 from .config import iso
 from .events import EventBus
 
@@ -81,9 +84,11 @@ class Instance:
 
 
 class Registry:
-    def __init__(self, rdc: RdcClient, bus: EventBus, state_dir: Path | None = None) -> None:
+    def __init__(self, rdc: RdcClient, bus: EventBus, state_dir: Path | None = None,
+                 catalog: CapabilityCatalog | None = None) -> None:
         self.rdc = rdc
         self.bus = bus
+        self.catalog = catalog or CapabilityCatalog()
         self.state_file = state_dir / "seen.json" if state_dir else None
         self.agents: dict[str, Profile] = {}
         self.instances: dict[str, Instance] = {}
@@ -131,7 +136,9 @@ class Registry:
         agents: dict[str, Profile] = {}
         for a in listed:
             card = a.get("card") if isinstance(a.get("card"), dict) else {}
-            agents[a["agentId"]] = parse_card(a["agentId"], card.get("rawJson"))
+            prof = parse_card(a["agentId"], card.get("rawJson"))
+            prof.review = review(prof, self.catalog)
+            agents[a["agentId"]] = prof
         self.agents = agents
         present: dict[str, tuple[str, dict[str, Any]]] = {}
         for agent_id, items in zip(ids, results, strict=True):
@@ -241,6 +248,10 @@ class Registry:
 
     def candidates(self, station: str) -> list[Profile]:
         return sorted((p for p in self.agents.values() if station in p.stations), key=lambda p: order_key(p.agent_id))
+
+    def declaring(self, capability: str) -> list[Profile]:
+        """Every expert version whose card declares this capability (§9.4 candidates), by agent_id."""
+        return sorted((p for p in self.agents.values() if capability in p.capabilities), key=lambda p: p.agent_id)
 
     def presence(self) -> list[dict[str, Any]]:
         out = []

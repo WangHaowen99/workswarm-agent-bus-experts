@@ -18,6 +18,19 @@ explore.event payload (SSE `event: explore.event`), always with run_id and seq:
   station.done   {station, branch_id, state, chosen:[agent_id]}
   run.done       {state, roster}
 check.event uses the same station/candidate/trial/decision types keyed by check_id (see checks.py).
+
+Step mode (contracts §9, ``start(goal, steps=...)``): one branch per step, chosen by the
+selection rules (selection.py) instead of trials. Branch events carry ``station`` = the
+step title plus ``step`` and ``capability``; no trial.* events. Per branch:
+  station.start  {station, branch_id, step, capability}
+  candidate      {station, branch_id, step, capability, candidate}
+  evidence       {station, step, branch_id, capability, agent_id, gates, evidence}   one per candidate
+  rank           {station, step, branch_id, capability, order:[agent_id], chosen, reason}
+  decision       {station, branch_id, step, capability, agent_id, decision, reason}
+  station.done   {station, branch_id, step, capability, state, chosen:[agent_id]}
+The recruiter, when it supports steps, only writes the reasons: it asks the service for
+each step's ranking (POST /api/selections/{run_id}/steps/{key}/rank) and the service
+emits these events. Whatever it leaves open, the built-in explorer finishes by the same rules.
 """
 from __future__ import annotations
 
@@ -36,7 +49,9 @@ from .catalog import STATIONS, Profile, compete, order_key
 from .config import iso
 from .events import EventBus
 from .gateway import GatewayClient
+from .initiator import Initiator, verify
 from .registry import Registry
+from .selection import Selection, SelectionService, Step, validate_steps
 from .trials import Trial, load_trials, score, trial_for
 
 LOG = logging.getLogger("expertbus.explore")
@@ -68,6 +83,8 @@ class Branch:
     state: str = "pending"  # pending | scanning | trial | done | empty
     candidates: list[Candidate] = field(default_factory=list)
     trial_started: set[str] = field(default_factory=set, repr=False)  # mirror bookkeeping (recruiter runs)
+    step: str = ""  # step mode: the step key (station is then the step title)
+    capability: str = ""
 
     def view(self) -> dict[str, Any]:
         return {"station": self.station, "branch_id": self.branch_id, "state": self.state,
@@ -89,11 +106,26 @@ class Run:
     created_at: float = field(default_factory=time.time)
     seq: int = 0
     done: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
+    # step mode (§9.6); None for the six-station flow
+    steps: list[dict[str, Any]] | None = None
+    initiator: Initiator | None = None
+    selection: Selection | None = field(default=None, repr=False)
+    _steps: list[Step] = field(default_factory=list, repr=False)
+    _token: str | None = field(default=None, repr=False)  # the initiator's token until the selection takes it
 
     def view(self) -> dict[str, Any]:
-        return {"run_id": self.run_id, "goal": self.goal, "state": self.state, "explorer": self.explorer,
-                "created_at": iso(self.created_at), "stations": [b.view() for b in self.branches],
-                "roster": self.roster, "error": self.error}
+        v = {"run_id": self.run_id, "goal": self.goal, "state": self.state, "explorer": self.explorer,
+             "created_at": iso(self.created_at), "stations": [b.view() for b in self.branches],
+             "roster": self.roster, "error": self.error}
+        if self.steps is not None:
+            v["selection_id"] = self.run_id
+            if self.selection is not None:
+                v["stations"] = self.selection.stations()
+                v["steps"] = self.selection.record_steps()
+            else:
+                v["steps"] = [{**s, "candidates": [], "chosen": None, "unfilled": None, "model_reason": None,
+                               "model_overruled": False} for s in self.steps]
+        return v
 
     def build_roster(self) -> list[dict[str, Any]]:
         return [{"station": b.station, "agent_id": c.agent_id, "display_name": c.display_name, "avatar": c.avatar,
@@ -103,6 +135,11 @@ class Run:
 def new_branches(stations: list[str] | None) -> list[Branch]:
     picked = [s for s in (stations or STATIONS) if isinstance(s, str) and s]
     return [Branch(station=s, branch_id=f"b{i + 1}") for i, s in enumerate(picked)]
+
+
+def step_branches(steps: list[Step]) -> list[Branch]:
+    return [Branch(station=s.title, branch_id=f"b{i + 1}", step=s.key, capability=s.capability)
+            for i, s in enumerate(steps)]
 
 
 class Explorer(Protocol):
@@ -134,6 +171,10 @@ class BuiltinExplorer:
     async def explore_seat(self, branch: Branch, emit: Emit, seat: Profile, exclude: set[str]) -> list[Candidate]:
         """One-branch re-exploration for a seat whose member is offline (readiness check)."""
         return await self.explore_branch(branch, emit, "", seat=seat, exclude=exclude)
+
+    async def explore_steps(self, run: Run, sel: Selection, selections: SelectionService) -> None:
+        """Step mode: every step nobody closed yet goes through the three gates; template reasons."""
+        await selections.complete(sel)
 
     async def explore_branch(self, branch: Branch, emit: Emit, goal: str, seat: Profile | None = None,
                              exclude: set[str] | frozenset[str] = frozenset()) -> list[Candidate]:
@@ -267,6 +308,31 @@ class RecruiterExplorer:
         except httpx.HTTPError:
             return False
 
+    async def supports_steps(self) -> bool:
+        """Only a recruiter that says so gets step runs: an older one would explore the six stations instead."""
+        try:
+            r = await self.http.get(self.base + "/api/health", timeout=0.5)
+            return r.status_code == 200 and r.json().get("steps") is True
+        except (httpx.HTTPError, ValueError, AttributeError):
+            return False
+
+    async def explore_steps(self, run: Run, sel: Selection, timeout: float = 600.0) -> None:
+        """Hand the steps to the recruiter; its branches call back POST /api/selections/{id}/steps/{key}/rank,
+        where the service evaluates the rules and emits the events. Nothing is mirrored from its snapshot."""
+        body = {"goal": run.goal, "selection_id": sel.selection_id, "steps": [s.public() for s in sel.steps]}
+        r = await self.http.post(self.base + "/api/explore", json=body)
+        r.raise_for_status()
+        rid = r.json()["run_id"]
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            snap = (await self.http.get(f"{self.base}/api/explore/{rid}")).json()
+            if snap.get("state") == "failed":
+                raise RuntimeError(str(snap.get("error") or "recruiter run failed"))
+            if snap.get("state") == "done" or all(st.final for st in sel.states.values()):
+                return
+            await asyncio.sleep(self.poll)
+        raise TimeoutError("recruiter run did not finish")
+
     async def _remote_run(self, run: Run, emit: Emit, timeout: float = 600.0, **extra: Any) -> None:
         body: dict[str, Any] = {"goal": run.goal, "stations": [b.station for b in run.branches], **extra}
         r = await self.http.post(self.base + "/api/explore", json=body)
@@ -359,17 +425,26 @@ class RecruiterExplorer:
 
 
 class ExploreService:
-    def __init__(self, bus: EventBus, builtin: BuiltinExplorer, recruiter: RecruiterExplorer | None = None) -> None:
+    def __init__(self, bus: EventBus, builtin: BuiltinExplorer, recruiter: RecruiterExplorer | None = None,
+                 selections: SelectionService | None = None) -> None:
         self.bus = bus
         self.builtin = builtin
         self.recruiter = recruiter
+        self.selections = selections
         self.runs: dict[str, Run] = {}
         self._tasks: set[asyncio.Task] = set()
 
-    async def pick(self) -> Explorer:
-        if self.recruiter is not None and await self.recruiter.available():
-            return self.recruiter
+    async def pick(self, steps: bool = False) -> Explorer:
+        if self.recruiter is not None:
+            if await (self.recruiter.supports_steps() if steps else self.recruiter.available()):
+                return self.recruiter
         return self.builtin
+
+    def parse_steps(self, steps: Any) -> list[Step]:
+        """§9.6 steps, checked against the catalog (ValueError with a reason in Chinese)."""
+        if self.selections is None:
+            raise ValueError("服务没有加载能力目录，不能按步骤选人")
+        return validate_steps(steps, self.selections.catalog)
 
     def emitter(self, kind: str, key: str, value: str, counter: Run | Any) -> Emit:
         def emit(event_type: str, **data: Any) -> None:
@@ -377,10 +452,24 @@ class ExploreService:
             self.bus.publish(kind, {key: value, "seq": counter.seq, "type": event_type, **data})
         return emit
 
-    async def start(self, goal: str, stations: list[str] | None = None) -> Run:
-        explorer = await self.pick()
-        run = Run(run_id="run-" + uuid.uuid4().hex[:10], goal=goal, branches=new_branches(stations),
-                  explorer=explorer.name)
+    async def start(self, goal: str, stations: list[str] | None = None, steps: list[dict[str, Any]] | None = None,
+                    initiator: Initiator | None = None, initiator_token: str | None = None) -> Run:
+        """Start an exploration. With ``steps`` (§9.6) every step is chosen by the selection rules; without,
+        the six-station flow runs as before. ``initiator_token`` is the initiator's login token (memory only);
+        given without ``initiator`` it is verified here (InitiatorError when RDC does not accept it)."""
+        if steps is None:
+            explorer = await self.pick()
+            run = Run(run_id="run-" + uuid.uuid4().hex[:10], goal=goal, branches=new_branches(stations),
+                      explorer=explorer.name)
+        else:
+            parsed = self.parse_steps(steps)
+            token = (initiator_token or "").strip() or None
+            if token and initiator is None:
+                initiator = await verify(token, self.selections.verifier if self.selections else None)
+            explorer = await self.pick(steps=True)
+            run = Run(run_id="run-" + uuid.uuid4().hex[:10], goal=goal, branches=step_branches(parsed),
+                      explorer=explorer.name, steps=[s.public() for s in parsed], initiator=initiator)
+            run._steps, run._token = parsed, token
         self.runs[run.run_id] = run
         self.spawn(self._drive(run, explorer))
         return run
@@ -392,6 +481,9 @@ class ExploreService:
 
     async def _drive(self, run: Run, explorer: Explorer) -> None:
         emit = self.emitter("explore.event", "run_id", run.run_id, run)
+        if run.steps is not None:
+            await self._drive_steps(run, explorer, emit)
+            return
         emit("run.start", goal=run.goal, stations=[b.station for b in run.branches], explorer=explorer.name)
         try:
             try:
@@ -410,6 +502,36 @@ class ExploreService:
             LOG.exception("explore %s failed", run.run_id)
             run.state, run.error = "failed", f"{type(exc).__name__}: {exc}"[:200]
             run.roster = run.build_roster()
+        emit("run.done", state=run.state, roster=run.roster, error=run.error)
+        run.done.set()
+
+    async def _drive_steps(self, run: Run, explorer: Explorer, emit: Emit) -> None:
+        assert self.selections is not None
+        emit("run.start", goal=run.goal, stations=[b.station for b in run.branches], explorer=explorer.name,
+             steps=[{"key": s["key"], "title": s["title"], "capability": s["capability"]} for s in run.steps or []],
+             selection_id=run.run_id)
+        token, run._token = run._token, None
+        sel = self.selections.open(run.run_id, "explore", run.goal, run._steps, run.initiator, token, emit,
+                                   {b.step: b.branch_id for b in run.branches})
+        run.selection = sel
+        try:
+            if explorer is self.recruiter and self.recruiter is not None:
+                try:
+                    await self.recruiter.explore_steps(run, sel)
+                except Exception:  # noqa: BLE001 - the recruiter is optional; the rules finish the run
+                    LOG.exception("recruiter failed on %s; the built-in explorer finishes the steps", run.run_id)
+                    run.explorer = "built-in"
+                    emit("explorer.fallback", explorer="built-in")
+            await self.builtin.explore_steps(run, sel, self.selections)
+            run.state = "done"
+        except Exception as exc:  # noqa: BLE001 - a failed run must still release its waiters
+            LOG.exception("explore %s failed", run.run_id)
+            run.state, run.error = "failed", f"{type(exc).__name__}: {exc}"[:200]
+        finally:
+            self.selections.close(sel, explorer=run.explorer)
+        for b in run.branches:
+            b.state = sel.states[b.step].state
+        run.roster = sel.roster()
         emit("run.done", state=run.state, roster=run.roster, error=run.error)
         run.done.set()
 

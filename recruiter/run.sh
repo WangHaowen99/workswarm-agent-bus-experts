@@ -10,6 +10,7 @@
 # 缺失时设 RECRUITER_M2_SOURCE=<ssh 主机>:<仓库路径> 自动拉取；其余缺的构件从 settings.xml 的镜像补）；总线凭据 ../.local/bus/caller.json；
 # 模型 ~/.config/expert-bus/models.env（MODEL_BASE_URL、MODEL_API_KEY；模型名默认 deepseek-v4.1-flash，
 # 可用 RECRUITER_MODEL_NAME 覆盖）。密钥只经环境变量进容器，不落盘、不进日志。
+# 按步骤选人时招募官要回调服务的 rank 接口：服务地址默认 http://127.0.0.1:18300，用 RECRUITER_SERVICE_URL 覆盖。
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -62,6 +63,7 @@ start() {
     --add-host host.docker.internal:host-gateway \
     -e RECRUITER_BIND=0.0.0.0 -e RECRUITER_PORT=18310 \
     -e RECRUITER_BUS_HOST=host.docker.internal \
+    -e EXPERT_BUS_SERVICE="${RECRUITER_SERVICE_URL:-http://127.0.0.1:18300}" \
     -e RECRUITER_CALLER=/run/expert-bus/caller.json -e RECRUITER_TRIALS=/run/expert-bus/trials.json \
     -e MODEL_BASE_URL -e MODEL_API_KEY -e MODEL_NAME \
     -e RECRUITER_RUN_TIMEOUT_S="${RECRUITER_RUN_TIMEOUT_S:-240}" \

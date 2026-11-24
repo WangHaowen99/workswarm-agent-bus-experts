@@ -65,7 +65,7 @@ class StationScoutTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> trial = (Map<String, Object>) cand(run, "finance-analyst").get("trial");
         assertEquals(100, trial.get("score"));
-        assertEquals("关键数值全部答对（1.28、28.05），1.5 秒", trial.get("note"));
+        assertEquals("关键数值全部答对（1.28、14个基点），1.5 秒", trial.get("note"));
     }
 
     @Test

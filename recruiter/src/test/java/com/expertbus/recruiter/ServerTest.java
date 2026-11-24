@@ -22,7 +22,8 @@ class ServerTest {
 
     @BeforeEach
     void up() throws Exception {
-        recruiter = new Recruiter(Config.forTests(), FakeBus.analysis().add("material", 1, "查询指标"), null);
+        recruiter = new Recruiter(Config.forTests(), FakeBus.analysis().add("material", 1, "查询指标")
+                .rule("data", "material").rule("fin", "finance-analyst", "fin-insight"), null);
         server = new Server(recruiter);
         server.start("127.0.0.1", 0);
     }
@@ -66,6 +67,34 @@ class ServerTest {
             assertTrue(cand.containsKey(key), key);
         }
         assertEquals(3, Json.list(run.get("roster")).size());
+    }
+
+    @Test
+    void aStepRunAsksTheServiceForEachStep() throws Exception {
+        assertEquals(true, Json.object(Json.read(call("GET", "/api/health", null).body())).get("steps"));
+        HttpResponse<String> created = call("POST", "/api/explore", "{\"goal\":\"年报\",\"selection_id\":\"run-1\","
+                + "\"steps\":[{\"key\":\"data\",\"title\":\"查经营指标\",\"capability\":\"report.metrics@1\"},"
+                + "{\"key\":\"fin\",\"title\":\"财务分析\",\"capability\":\"analysis.finance@1\",\"depends_on\":[\"data\"]}]}");
+        assertEquals(200, created.statusCode());
+        String id = Json.str(Json.object(Json.read(created.body())).get("run_id"));
+        Map<String, Object> run = Map.of();
+        for (int i = 0; i < 200; i++) {
+            run = Json.object(Json.read(call("GET", "/api/explore/" + id, null).body()));
+            if ("done".equals(run.get("state"))) {
+                break;
+            }
+            Thread.sleep(25);
+        }
+        assertEquals("done", run.get("state"));
+        assertEquals("run-1", run.get("selection_id"));
+        Map<String, Object> fin = Json.object(Json.list(run.get("stations")).get(1));
+        assertEquals("财务分析", fin.get("station"));
+        assertEquals("fin", fin.get("step"));
+        assertEquals("finance-analyst", fin.get("chosen"));
+        assertEquals(400, call("POST", "/api/explore", "{\"goal\":\"g\",\"steps\":[{\"key\":\"a\",\"capability\":\"x@1\"}]}")
+                .statusCode()); // no selection_id
+        assertEquals(400, call("POST", "/api/explore", "{\"goal\":\"g\",\"selection_id\":\"run-1\",\"steps\":[{\"key\":\"A\"}]}")
+                .statusCode());
     }
 
     @Test
