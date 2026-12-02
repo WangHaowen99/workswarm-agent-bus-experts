@@ -2,6 +2,7 @@
 // (launch.html machines, experts.html / experts-detail.png experts,
 // team-saved.html teams); a launch replays launch.html's phase timing.
 import type { Api, EventFn } from "./api";
+import { bankExperts } from "./mock_bank";
 import type { Expert, GraphView, LaunchJobView, Machine, Overview, Phase, Snapshot, Team } from "./types";
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -109,11 +110,13 @@ const LAUNCH: [number, Phase][] = [[0.8, "queued"], [1.2, "spawning"], [2.5, "lo
 export class MockApi implements Api {
   readonly mock = true;
   readonly settleMs = 0;
-  private ex = experts();
+  private ex: Expert[];
   private ms = machines();
   private ts = teams();
   private listeners = new Set<EventFn>();
   private jobs = new Map<string, LaunchJobView>();
+  /** bank: the bank film's experts with draft contracts (mock_bank.ts) instead of the annual-report mockups */
+  constructor(bank = false) { this.ex = bank ? bankExperts() : experts(); }
 
   private overview(): Overview {
     const online = this.ex.reduce((n, e) => n + e.online, 0);

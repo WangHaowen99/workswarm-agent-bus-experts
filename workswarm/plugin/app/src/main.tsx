@@ -1,6 +1,6 @@
 // 在线专家 page. Standalone (nav rail `app:expert-bus`): tabs 在线专家 / 专家团.
 // Embedded (?embed=1, tab inside 专家管理): the host draws the title and tabs,
-// so the page shows a 专家 / 专家团 switch only. ?mock=1 runs without the service.
+// so the page shows a 专家 / 专家团 switch only. ?mock=1 runs without the service (?mock=bank: the bank film's experts).
 import { useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import css from "./page.css?inline";
@@ -14,7 +14,8 @@ import { Toasts } from "./Toasts";
 
 const q = new URLSearchParams(location.search);
 const embed = q.get("embed") === "1";
-const store = new Store(q.get("mock") === "1" ? new MockApi() : new LiveApi());
+const mock = q.get("mock");
+const store = new Store(mock === "1" || mock === "bank" ? new MockApi(mock === "bank") : new LiveApi());
 type Tab = "online" | "teams";
 const TAB_KEY = "expert-bus:tab";
 

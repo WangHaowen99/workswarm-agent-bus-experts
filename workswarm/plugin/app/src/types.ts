@@ -22,10 +22,21 @@ export interface ExpertInstance {
   current: { session_id: string; task_title: string } | null;
 }
 
+/** One field of a capability contract (contracts §10.1, draft). */
+export interface ContractField {
+  key: string; label: string; type: string; unit?: string; values?: string[];
+  /** default true */
+  required?: boolean;
+  /** the authoritative source of the value, e.g. 对公贷款台账 */
+  source?: string;
+}
+/** What a capability takes and hands over (contracts §10.1, draft); null when the catalog has none yet. */
+export interface Contract { version: string; input: ContractField[]; output: ContractField[] }
+
 export interface Expert {
   agent_id: string; display_name: string; avatar: string; category: string; description: string;
   publisher: string; version?: string; stations: string[];
-  tasks: { id: string; name: string; description: string }[];
+  tasks: { id: string; name: string; description: string; contract?: Contract | null }[];
   online: number; total: number; instances: ExpertInstance[];
 }
 

@@ -120,6 +120,23 @@
   .ebg .rec .rc.out img { filter: grayscale(1); opacity: .5; }
   .ebg .rec .why, .ebg .rec .un { padding-left: 18px; color: #777; white-space: normal; }
   .ebg .rec .un { color: #c0392b; }
+  /* a step's delivery (contracts §10.4, draft): the text for people, the contract's fields for the next expert */
+  .ebg .dlv { margin: 2px 0 10px; border-radius: 10px; background: #f5f5f7; padding: 8px 12px 9px; font-size: 12px; color: #333; line-height: 1.5; }
+  .ebg .dlv .hd { display: flex; align-items: center; gap: 6px; color: #8a8a8a; height: 20px; }
+  .ebg .dlv .hd b { color: #333; font-weight: 600; }
+  .ebg .dlv .hd .ok { margin-left: 4px; }
+  .ebg .dlv .hd .bad { color: #c0392b; }
+  .ebg .dlv em { font-style: normal; color: #9a9aa2; margin-right: 8px; }
+  .ebg .dlv .tx { margin-top: 4px; color: #555; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ebg .dlv .fh { margin-top: 6px; }
+  .ebg .dlv .fg { display: grid; grid-template-columns: auto auto 1fr; margin-top: 2px; }
+  .ebg .dlv .fg .k, .ebg .dlv .fg .v { padding-right: 16px; }
+  .ebg .dlv .fg > span { padding: 3px 0; border-top: 1px solid #e8e8ec; white-space: nowrap; }
+  .ebg .dlv .fg .k { color: #666; }
+  .ebg .dlv .fg .v { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .ebg .dlv .fg .s { color: #9a9aa2; font-size: 11px; text-align: right; }
+  .ebg .dlv .fg .miss { color: #c0392b; font-weight: 400; }
+  .ebg .dlv .use { margin-top: 6px; color: #555; }
   .ebg .node.vac { border-style: dashed; border-color: #d4d4da; background: #f7f7f8; color: #9a9aa2; }
   .ebg .node.vac .nm { max-width: 13em; }
   .ebg .node .hole { width: 24px; height: 24px; border-radius: 50%; border: 1.5px dashed #c8c8ce; flex-shrink: 0; }
@@ -191,9 +208,9 @@ window.EBGraph = (() => {
     const root = document.createElement('div');
     root.className = 'ebg';
     root.style.setProperty('--pad', getComputedStyle(host).paddingLeft);
-    root.innerHTML = '<div class="graph"><svg class="edges"></svg><div class="rows"></div></div><div class="rec" style="display:none"></div><div class="issue"></div>'
+    root.innerHTML = '<div class="graph"><svg class="edges"></svg><div class="rows"></div></div><div class="rec" style="display:none"></div><div class="dlv" style="display:none"></div><div class="issue"></div>'
       + '<div class="cf"><div class="left"></div><span class="sp"></span><span class="ext"></span><span class="acts"></span></div>';
-    G.el = { rows: root.querySelector('.rows'), svg: root.querySelector('svg'), graph: root.querySelector('.graph'), issue: root.querySelector('.issue'), rec: root.querySelector('.rec'),
+    G.el = { rows: root.querySelector('.rows'), svg: root.querySelector('svg'), graph: root.querySelector('.graph'), issue: root.querySelector('.issue'), rec: root.querySelector('.rec'), dlv: root.querySelector('.dlv'),
       cf: root.querySelector('.cf'), left: root.querySelector('.left'), ext: root.querySelector('.ext'), acts: root.querySelector('.acts') };
     if (opts.ext) G.el.ext.appendChild(opts.ext);
     root.addEventListener('click', onClick);
@@ -262,6 +279,7 @@ window.EBGraph = (() => {
     else if (s === 'held') tail = '<span class="tag held">暂停中</span>';
     else if (s === 'offline') { cls.push('off'); tail = '<span class="tag bad">已下线</span>'; }
     else if (s === 'unknown') { cls.push('fail'); tail = '<span class="tag bad">结果不明</span>'; }
+    else if (s === 'nonconforming') { cls.push('fail'); tail = '<span class="tag bad">不符合契约</span>'; }
     if (G.sel === n.id) cls.push('sel');
     else if (G.sel && byId(G.sel)?.inputs.includes(n.id)) cls.push('in');
     const v = n.version && n.agent_id !== 'user' && !n.cond ? `<span class="ver">${esc(ver(n.version))}</span>` : '';
@@ -489,6 +507,7 @@ window.EBGraph = (() => {
   function renderFooter() {
     const v = G.view, rp = v.report, sel = G.sel && byId(G.sel);
     const off = nodes().find((n) => n.state === 'offline');
+    const bad = nodes().find((n) => n.state === 'nonconforming');
     let left = '', acts = '', issue = '', ext = false;
     if (v.state === 'proposed') {
       const vac = nodes().filter((n) => n.state === 'unfilled');
@@ -508,6 +527,8 @@ window.EBGraph = (() => {
         return `<div class="it">${who ? face(who) : ''}<span><s>${esc(i.text)}</s>${i.detail ? `：${esc(i.detail)}` : ''}</span></div>`;
       }).join('') + (all.length > 3 ? `<div class="more">另有 ${all.length - 3} 处</div>` : '');
       acts = btn('stop', '停止') + btn('continue', '继续汇总', true);
+    } else if (bad) {
+      left = `<span class="line err">${esc(bad.display_name)}交付不符合契约：${esc(failWords(bad.contract_fail))}，重新调用</span>`;
     } else if (off) {
       if (off.replacement) acts = btn('swap', `换成${esc(off.replacement.display_name)}`, true, ` data-node="${esc(off.id)}" data-agent="${esc(off.replacement.agent_id)}"`);
       else left = `<span class="line">暂无可替换${esc(off.display_name)}的在线专家</span>`;
@@ -543,6 +564,7 @@ window.EBGraph = (() => {
     if (steps) G.root.style.setProperty('--lbw', `${Math.min(80, Math.max(34, 8 + 12 * Math.max(...v.rows.map((r) => [...(r.label || '')].length))))}px`);
     G.el.rows.innerHTML = rowsHtml();
     renderFooter();
+    syncDelivery();
     // lay the new rows out before anything can paint them: a frame painted between innerHTML and the deferred
     // pass shows every node centred under the old edges, and the graph flashes on each update
     fitRows(); stagger(); drawEdges();
@@ -551,6 +573,43 @@ window.EBGraph = (() => {
       G.recAsked = true;
       api('GET', `/selections/${encodeURIComponent(v.selection_id)}`).then((r) => { G.rec = r; show(G.view); }).catch(() => undefined);
     }
+  }
+
+  // ---- a step's delivery (contracts §10.4, draft): text, contract fields with sources, the upstream fields it used ----
+  const failWords = (f) => [f?.missing?.length ? `缺少${f.missing.join('、')}` : '', f?.invalid?.length ? `${f.invalid.join('、')}不合规` : '']
+    .filter(Boolean).join('，') || '字段不全';
+  function syncDelivery() {
+    const n = G.sel && byId(G.sel);
+    const want = n && n.state === 'done' && n.agent_id !== 'user' ? n.id : null;
+    if (want && G.dlv?.id !== want) {
+      G.dlv = { id: want, data: null };
+      api('GET', `/plans/${encodeURIComponent(G.pid)}/nodes/${encodeURIComponent(want)}/delivery`)
+        .then((d) => { if (G.dlv?.id === want) { G.dlv.data = d; renderDelivery(); } })
+        .catch(() => { if (G.dlv?.id === want) { G.dlv.data = false; renderDelivery(); } });
+    }
+    if (!want) G.dlv = null;
+    renderDelivery();
+  }
+  function deliveryHtml(d) {
+    const ok = d.check?.ok !== false;
+    const head = `<div class="hd"><b>交付</b>${ok ? '<span class="ok"></span>符合契约' : `<span class="bad">不符合契约：${esc(failWords(d.check))}</span>`}</div>`;
+    const text = d.text ? `<div class="tx"><em>正文</em>${esc(d.text.replace(/\s+/g, ' '))}</div>` : '';
+    const fields = (d.fields || []).length ? '<div class="fh"><em>字段</em></div><div class="fg">' + d.fields.map((f) => {
+      const miss = f.value == null || f.value === '';
+      const shown = typeof f.value === 'number' ? f.value.toLocaleString('zh-CN') : f.value;
+      const val = miss ? '<span class="v miss">缺少</span>' : `<span class="v">${esc(shown)}${f.unit ? ` ${esc(f.unit)}` : ''}</span>`;
+      const src = f.source ? [f.source.name, f.source.as_of].filter(Boolean).join(' · ') : '';
+      return `<span class="k" data-field="${esc(f.key)}">${esc(f.label)}</span>${val}<span class="s">${esc(src)}</span>`;
+    }).join('') + '</div>' : '';
+    const uses = (d.uses || []).map((u) => `${esc(u.title)} · ${esc(u.fields.join('、'))}`).join('；');
+    return head + text + fields + (uses ? `<div class="use"><em>取用</em>${uses}</div>` : '');
+  }
+  function renderDelivery() {
+    const el = G.el.dlv;
+    if (!el) return;
+    const d = G.dlv?.data;
+    el.style.display = d ? '' : 'none';
+    el.innerHTML = d ? deliveryHtml(d) : '';
   }
 
   // ---- the selection record (§9.5): every step's candidates, gates, evidence, order, who was chosen, the locked version ----

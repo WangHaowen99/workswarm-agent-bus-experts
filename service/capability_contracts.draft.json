@@ -1,0 +1,35 @@
+{
+ "_note": "能力契约草案（docs/contracts.md §10，未实现）。讲解片的快照模拟和插件页 ?mock=bank 都读这份；实现时并入 capabilities.json 的 contract 字段。",
+ "version": "2026-12-02.draft",
+ "contracts": {
+  "customer.profile@1": {
+   "version": "1.0",
+   "input": [{"key": "customer", "label": "客户名称", "type": "string"}],
+   "output": [
+    {"key": "customer", "label": "客户名称", "type": "string", "source": "对公客户台账"},
+    {"key": "loan_balance", "label": "贷款余额", "type": "number", "unit": "万元", "source": "对公贷款台账"},
+    {"key": "overdue_days", "label": "逾期天数", "type": "integer", "unit": "天", "source": "对公贷款台账"},
+    {"key": "category", "label": "五级分类", "type": "enum", "values": ["正常", "关注", "次级", "可疑", "损失"], "source": "风险分类台账"},
+    {"key": "industry", "label": "所属行业", "type": "string", "required": false, "source": "对公客户台账"}
+   ]
+  },
+  "customer.overdue@1": {
+   "version": "1.0",
+   "input": [],
+   "output": [
+    {"key": "customer", "label": "客户名称", "type": "string", "source": "对公客户台账"},
+    {"key": "overdue_days", "label": "逾期天数", "type": "integer", "unit": "天", "source": "对公贷款台账"},
+    {"key": "loan_balance", "label": "贷款余额", "type": "number", "unit": "万元", "source": "对公贷款台账"}
+   ],
+   "rows": true
+  },
+  "analysis.risk@1": {
+   "version": "1.0",
+   "input": [{"key": "customer", "label": "客户名称", "type": "string"}],
+   "output": [
+    {"key": "risk_level", "label": "风险等级", "type": "enum", "values": ["低", "中", "高"]},
+    {"key": "basis", "label": "主要依据", "type": "string"}
+   ]
+  }
+ }
+}

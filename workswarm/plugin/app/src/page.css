@@ -154,6 +154,19 @@ img { -webkit-user-drag: none; user-select: none; }
 .dw .skill:first-child { border-top: none; }
 .dw .skill .s1 { font-size: 13.5px; font-weight: 600; }
 .dw .skill .s2 { font-size: 12.5px; color: #777; margin-top: 3px; line-height: 1.55; }
+.dw .skill.has-ct { cursor: pointer; }
+.dw .skill .chev { display: inline-block; width: 6px; height: 6px; margin: 0 0 2px 8px; border-right: 1.5px solid #bbb; border-bottom: 1.5px solid #bbb; transform: rotate(-45deg); transition: transform .2s; }
+.dw .skill.open .chev { transform: rotate(45deg); margin-bottom: 4px; }
+.dw .ct { margin-top: 10px; cursor: default; }
+.dw .ct .ch { display: flex; align-items: baseline; gap: 10px; font-size: 12.5px; color: #777; margin-bottom: 6px; }
+.dw .ct .ch b { font-size: 12.5px; color: #333; }
+.dw .ct .cg { display: grid; grid-template-columns: 1fr auto auto; border: 1px solid #eee; border-radius: 8px; padding: 6px 12px; font-size: 12.5px; }
+.dw .ct .cg .th:not(:nth-child(3n)), .dw .ct .cg .f, .dw .ct .cg .u { padding-right: 18px; }
+.dw .ct .cg > span { padding: 5px 0; border-top: 1px solid #f4f4f4; }
+.dw .ct .cg .th { color: #aaa; border-top: none; font-size: 12px; }
+.dw .ct .cg .f { color: #333; }
+.dw .ct .cg .f em { font-style: normal; font-size: 11px; color: #999; margin-left: 6px; }
+.dw .ct .cg .u, .dw .ct .cg .o { color: #777; }
 .dw .inst { display: flex; flex-direction: column; gap: 8px; }
 .dw .ins { border: 1px solid #ececec; border-radius: 12px; padding: 11px 14px; display: flex; flex-direction: column; gap: 5px; }
 .dw .ins.off { background: #fafafa; }

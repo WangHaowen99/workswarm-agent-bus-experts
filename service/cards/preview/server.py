@@ -297,6 +297,9 @@ def check_view(se: "Session", t: float) -> dict:
 
 # ---- graph -------------------------------------------------------------------------------------
 
+CF_EXTRA = 3.8
+
+
 def plan_view(se: "Session") -> dict:
     """The stored graph; after 确认开工 the steps run in dependency order, two seconds a layer."""
     v = copy.deepcopy(se.plan)
@@ -311,6 +314,10 @@ def plan_view(se: "Session") -> dict:
             continue
         d = max((depth.get(where[i]["key"], 0) + 1 for n in r["nodes"] for i in n["inputs"] if i in where and not where[i]["cond"]), default=0)
         depth[r["key"]] = d
+    # contracts §10.3 (draft): fixture `contract_fail` {step, missing} — that step's first delivery is rejected,
+    # shown for 2 s, then called again; it and every later layer finish CF_EXTRA seconds later
+    cf = se.fx.get("contract_fail") or {}
+    cf_depth = depth.get(cf.get("step"), -1)
     finished = True
     for r in rows:
         for n in r["nodes"]:
@@ -318,11 +325,18 @@ def plan_view(se: "Session") -> dict:
                 n["state"] = "pending"
                 continue
             d = depth[r["key"]]
-            if t >= (d + 1) * 2.4:
+            shift = CF_EXTRA if 0 <= cf_depth < d else 0.0
+            failed_at = (d + 1) * 2.4 if r["key"] == cf.get("step") else None
+            done_at = failed_at + CF_EXTRA if failed_at is not None else (d + 1) * 2.4 + shift
+            fail = {"attempt": 1, "missing": cf.get("missing") or [], "invalid": cf.get("invalid") or []}
+            if t >= done_at:
                 n["state"], n["issues"] = "done", 0 if r["key"] in se.fx.get("check_steps", []) else None
                 n["record"] = {"instance": f"{n['agent_id']}-1", "machine": "sz-01", "model": "deepseek-v4.1-flash",
-                               "elapsed_s": 40 + 7 * d, "attempt": 1, "reused": False}
-            elif t >= d * 2.4 + 0.4 and not v["paused"]:
+                               "elapsed_s": 40 + 7 * d, "attempt": 2 if failed_at is not None else 1, "reused": False}
+            elif failed_at is not None and t >= failed_at:
+                n["state"] = "nonconforming" if t < failed_at + 2.0 else "running"
+                n["contract_fail"], finished = fail, False
+            elif t >= d * 2.4 + 0.4 + shift and not v["paused"]:
                 n["state"], finished = "running", False
             else:
                 finished = False
@@ -445,6 +459,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, plan_view(se))
             if p[:1] == ["plans"] and len(p) == 2 and p[1] in PLANS:
                 return self.send(200, plan_view(PLANS[p[1]]))
+            if p[:1] == ["plans"] and len(p) == 5 and p[2] == "nodes" and p[4] == "delivery" and p[1] in PLANS:
+                # contracts §10.4 (draft): a finished step's delivery, from the fixture's `deliveries` (keyed by step)
+                se = PLANS[p[1]]
+                node = next((n for r in plan_view(se)["rows"] for n in r["nodes"] if n["id"] == p[3]), None)
+                row = next((r["key"] for r in se.plan["rows"] if any(n["id"] == p[3] for n in r["nodes"])), None)
+                d = (se.fx.get("deliveries") or {}).get(row or "")
+                if not node or node["state"] != "done" or not d:
+                    return self.send(404, {"detail": "no delivery"})
+                return self.send(200, {"node_id": p[3], **d})
             if p[:1] == ["plans"] and len(p) == 3 and p[2] == "report" and p[1] in PLANS:
                 return self.send(200, "# 交付件\n", "text/markdown")
         return self.send(404, {"detail": "not found"})

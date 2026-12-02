@@ -335,3 +335,56 @@ record = 有正式结果时 {instance, machine, model, elapsed_s, attempt, reuse
 
 - 成员插件每次调用在 A2A message 里带 `contextId = "eb-<plan_id>-<node_id>-<attempt>"`。Gateway 把它记为审计的 `conversation_id`（`authz_audit` 表）。
 - `bus/busctl.py audit [--user 用户名] [--plan plan_id] [--limit N]`：只读查询 RDC 的 `authz_audit`，把 `user_id` 换成用户名，按时间列出：时间、人、专家、角色、放行/拒绝（原因码）、关联的编排图节点；带 `--plan` 时先打印这张图的选人记录摘要（每步候选、名次、选中谁、锁定版本）。不带 `--user` 时列全部用户。服务核验发起人令牌时问的探测目标（`expert-bus-initiator-probe`，从不登记，RDC 记为一次被拒的选人）不列出。
+
+## 10. 能力契约（草案，2026-12-02，未实现）
+
+目标：专家之间交接时，程序要读的部分用固定字段，不从一段话里找。契约挂在能力上，声明这项能力的专家都按它交付，所以换一位专家，交付格式不变。服务保存正式结果时按契约检查，不合格的不往下传。
+
+现状（第 3 节、4.2）：调用方发给专家的是一段文字（`_brief` 把上游正文和 JSON 拼进去）；专家回正文 + 自由格式的 `result`；只有核验结论有固定格式（`checks.*.rules[]`）。
+
+### 10.1 契约放在能力目录里
+
+草案数据在 `service/capability_contracts.draft.json`（讲解片的快照模拟和插件页 `?mock=bank` 读它）；实现时并入 `capabilities.json` 每项能力的 `contract` 字段。
+
+```
+contract = {version, input:[field], output:[field], rows?: true}
+field    = {key, label, type: string|number|integer|date|enum, unit?, values?, required?: bool（缺省 true）, source?}
+```
+
+- `source`：这个字段的权威出处名（如「对公贷款台账」）。交付时每个字段的值都带具体出处 `{name, as_of}`。
+- `rows: true`：交付是多行（如查逾期客户，每户一行），每行都按 `output` 的字段。
+- 改动规则：加选填字段算兼容，契约 `version` 次版本加一；改字段、删字段、选填改必填，能力升主版本（`@1` → `@2`），新旧并存，沿用 9.2 的版本做法。
+- 哪些字段写进契约：有程序要读的（下游专家的确定性代码、服务的规则、审计）才写；只给人或模型看的留在正文。
+
+### 10.2 交付
+
+专家最终产物不变（artifact `answer`：text part 正文 + data part `{"type":"result", ...}`），`result` 里加：
+
+```
+{"capability": "<能力编号>", "fields": {<key>: {"value": ..., "source": {"name", "as_of"}}}, "uses": [{"step", "fields": [<key>]}]}
+```
+
+`rows: true` 的能力，`fields` 换成 `rows: [{<key>: {...}}]`。`uses` 是这一步取用了哪一步的哪些字段（下游专家声明）。
+
+### 10.3 检查
+
+服务在 `POST /calls/{call_id}/commit` 时，按这一步能力的契约检查 `result.fields`：必填都有、类型和枚举对、每个字段带出处。
+
+- 通过：照 4.2 存正式结果。
+- 不通过：这次调用记 `nonconforming`，不存正式结果；节点转 `nonconforming`，带 `contract_fail = {attempt, missing:[label], invalid:[label]}`；服务随即按 4.2 的断线做法给出 `attempt` 加 1 的新 `run`，节点回 `running`（`contract_fail` 保留到这一步有正式结果）。同一步第二次仍不通过：节点停在 `nonconforming`，下游判定 `wait/upstream`，卡片给出换人（同 `swap`）或停止。
+- 验收（9.4）：验收题的输出先过契约检查，不通过记 0 分。
+- 契约只管交接的格式和出处；内容对不对仍由核验步骤查。
+
+### 10.4 视图与接口
+
+- `GET /experts/{agent_id}`：`tasks[]` 每项加 `contract`（能力目录里的契约，没有时为 `null`）。专家详情里点任务展开契约：收什么、交付字段、单位、出处。
+- 编排图节点（4.2 视图）：`state` 新值 `nonconforming`；新字段 `contract_fail`（见 10.3）。卡片在节点上标「不符合契约」，页脚写「<专家>交付不符合契约：缺少<字段>，重新调用」。
+- `GET /plans/{plan_id}/nodes/{node_id}/delivery`：这一步的正式交付 → `{node_id, capability, contract_version, text, fields:[{key, label, value, unit?, source:{name, as_of}}], check:{ok}, uses:[{step, title, fields:[label]}]}`；没有正式结果时 404。卡片选中已完成的节点时取它，显示正文、字段（带出处）和取用。
+
+### 10.5 下游拿到什么
+
+成员插件调下游专家时，A2A message 带两个 part：text 是这一步的说明；data 是 `{"type":"upstream", "items":[{step, capability, fields}]}`。`_brief` 不再把上游 JSON 贴进正文。
+
+### 10.6 结局
+
+没做成也用固定说法：A2A 任务状态 `completed`、`input-required`、`rejected`、`failed`，加原因码。客户资料专家把「查不到」和「不在你的数据范围」合成一句，原因码也合成一个 `not_found_or_out_of_scope`，不拆开，免得泄露别人的客户是否存在。

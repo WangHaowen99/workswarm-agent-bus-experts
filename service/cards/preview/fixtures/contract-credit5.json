@@ -1,0 +1,706 @@
+{
+ "kind": "explore",
+ "id": "run-contract5",
+ "goal": "给 A 公司写授信调查报告",
+ "explorer": "loop-forest",
+ "gap": 1.1,
+ "report_title": "A 公司授信调查报告",
+ "check_steps": [
+  "verify"
+ ],
+ "selection": {
+  "at": "2026-11-24T10:32:05.120+08:00",
+  "catalog_version": "2026-11-24",
+  "initiator": {
+   "user_id": "u-2c81d4",
+   "username": "wangmin",
+   "display_name": "王敏",
+   "roles": [
+    "customer-manager"
+   ]
+  },
+  "require_initiator": true,
+  "steps": [
+   {
+    "key": "profile",
+    "title": "查客户资料",
+    "capability": "customer.profile@1",
+    "capability_name": "查客户资料",
+    "kind": "data",
+    "family": "customer-data",
+    "owner": "数据管理部",
+    "check": false,
+    "depends_on": [],
+    "duty": "A 公司的工商信息、股东结构与授信台账",
+    "candidates": [
+     {
+      "agent_id": "customer-data",
+      "family": "customer-data",
+      "version": "1.0",
+      "display_name": "客户资料专家",
+      "avatar": "Team-2",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 95,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "customer.profile@1 验收题"
+       },
+       "runs": {
+        "calls": 64,
+        "ok": 63,
+        "avg_s": 6.2,
+        "check_pass": null
+       }
+      },
+      "rank": null,
+      "decision": "chosen",
+      "reason": "数据管理部指定"
+     }
+    ],
+    "chosen": {
+     "agent_id": "customer-data",
+     "family": "customer-data",
+     "version": "1.0",
+     "display_name": "客户资料专家",
+     "avatar": "Team-2"
+    },
+    "unfilled": null,
+    "model_reason": null,
+    "model_overruled": false
+   },
+   {
+    "key": "finance",
+    "title": "财务分析",
+    "capability": "analysis.finance@1",
+    "capability_name": "财务分析",
+    "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": false,
+    "depends_on": [
+     "profile"
+    ],
+    "duty": "近三年盈利、偿债与现金流",
+    "candidates": [
+     {
+      "agent_id": "finance-analyst",
+      "family": "finance-analyst",
+      "version": "1.0",
+      "display_name": "财务分析专家",
+      "avatar": "Team-5",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": false
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 93,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "analysis.finance@1 验收题"
+       },
+       "runs": {
+        "calls": 40,
+        "ok": 39,
+        "avg_s": 52.3,
+        "check_pass": 0.95
+       }
+      },
+      "rank": null,
+      "decision": "ineligible",
+      "reason": "没有在线实例"
+     },
+     {
+      "agent_id": "fin-insight",
+      "family": "fin-insight",
+      "version": "1.0",
+      "display_name": "财务洞察专家",
+      "avatar": "Team-4",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 90,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "analysis.finance@1 验收题"
+       },
+       "runs": {
+        "calls": 26,
+        "ok": 25,
+        "avg_s": 44.8,
+        "check_pass": 0.94
+       }
+      },
+      "rank": 1,
+      "decision": "chosen",
+      "reason": "唯一过三关：验收 90，核验通过 94%"
+     }
+    ],
+    "chosen": {
+     "agent_id": "fin-insight",
+     "family": "fin-insight",
+     "version": "1.0",
+     "display_name": "财务洞察专家",
+     "avatar": "Team-4"
+    },
+    "unfilled": null,
+    "model_reason": "财务分析专家不在线；财务洞察专家验收 90、核验通过 94%，能接手",
+    "model_overruled": false
+   },
+   {
+    "key": "risk",
+    "title": "风险分析",
+    "capability": "analysis.risk@1",
+    "capability_name": "风险分析",
+    "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": false,
+    "depends_on": [
+     "profile"
+    ],
+    "duty": "行业、担保与关联方风险",
+    "candidates": [
+     {
+      "agent_id": "risk-analyst",
+      "family": "risk-analyst",
+      "version": "1.0",
+      "display_name": "风险分析专家",
+      "avatar": "Team-6",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 88,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "analysis.risk@1 验收题"
+       },
+       "runs": {
+        "calls": 31,
+        "ok": 30,
+        "avg_s": 47.1,
+        "check_pass": 0.9
+       }
+      },
+      "rank": 1,
+      "decision": "chosen",
+      "reason": "唯一过三关：验收 88，核验通过 90%"
+     }
+    ],
+    "chosen": {
+     "agent_id": "risk-analyst",
+     "family": "risk-analyst",
+     "version": "1.0",
+     "display_name": "风险分析专家",
+     "avatar": "Team-6"
+    },
+    "unfilled": null,
+    "model_reason": "只有一位候选，验收与运行记录都达标",
+    "model_overruled": false
+   },
+   {
+    "key": "write",
+    "title": "写报告",
+    "capability": "report.write@1",
+    "capability_name": "写报告",
+    "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": false,
+    "depends_on": [
+     "finance",
+     "risk"
+    ],
+    "duty": "授信调查报告初稿",
+    "candidates": [
+     {
+      "agent_id": "brief-writer",
+      "family": "brief-writer",
+      "version": "1.0",
+      "display_name": "简报专家",
+      "avatar": "Team-5",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 85,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "report.write@1 验收题"
+       },
+       "runs": {
+        "calls": 22,
+        "ok": 21,
+        "avg_s": 39.0,
+        "check_pass": 0.86
+       }
+      },
+      "rank": 2,
+      "decision": "rejected",
+      "reason": "验收 85，核验通过 86%，排第二"
+     },
+     {
+      "agent_id": "writer",
+      "family": "writer",
+      "version": "1.2",
+      "display_name": "写作专家",
+      "avatar": "Team-3",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 92,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "report.write@1 验收题"
+       },
+       "runs": {
+        "calls": 58,
+        "ok": 57,
+        "avg_s": 71.4,
+        "check_pass": 0.96
+       }
+      },
+      "rank": 1,
+      "decision": "chosen",
+      "reason": "验收 92，核验通过 96%，排第一"
+     }
+    ],
+    "chosen": {
+     "agent_id": "writer",
+     "family": "writer",
+     "version": "1.2",
+     "display_name": "写作专家",
+     "avatar": "Team-3"
+    },
+    "unfilled": null,
+    "model_reason": "验收 92、核验通过 96%，都高于简报专家；简报专家更快，但返工多",
+    "model_overruled": false
+   },
+   {
+    "key": "verify",
+    "title": "核验",
+    "capability": "check.numeric@1",
+    "capability_name": "数值核验",
+    "kind": "process",
+    "family": null,
+    "owner": null,
+    "check": true,
+    "depends_on": [
+     "write"
+    ],
+    "duty": "复算报告里的数值与比率",
+    "candidates": [
+     {
+      "agent_id": "numeric-checker",
+      "family": "numeric-checker",
+      "version": "1.0",
+      "display_name": "数值核验员",
+      "avatar": "Team-6",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 90,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "check.numeric@1 验收题"
+       },
+       "runs": {
+        "calls": 80,
+        "ok": 80,
+        "avg_s": 12.5,
+        "check_pass": null
+       }
+      },
+      "rank": null,
+      "decision": "superseded",
+      "reason": "同族有 2.0 版"
+     },
+     {
+      "agent_id": "numeric-checker-v2",
+      "family": "numeric-checker",
+      "version": "2.0",
+      "display_name": "数值核验员",
+      "avatar": "Team-6",
+      "gates": {
+       "granted": true,
+       "released": true,
+       "online": true
+      },
+      "evidence": {
+       "acceptance": {
+        "score": 94,
+        "at": "2026-11-20T09:30:00.000+08:00",
+        "suite": "check.numeric@1 验收题"
+       },
+       "runs": {
+        "calls": 12,
+        "ok": 12,
+        "avg_s": 10.8,
+        "check_pass": null
+       }
+      },
+      "rank": 1,
+      "decision": "chosen",
+      "reason": "最高版本，验收 94"
+     }
+    ],
+    "chosen": {
+     "agent_id": "numeric-checker-v2",
+     "family": "numeric-checker",
+     "version": "2.0",
+     "display_name": "数值核验员",
+     "avatar": "Team-6"
+    },
+    "unfilled": null,
+    "model_reason": "用 2.0 版：验收 94，比旧版多覆盖比率复算",
+    "model_overruled": false
+   }
+  ]
+ },
+ "plan": {
+  "state": "proposed",
+  "paused": false,
+  "goal": "给 A 公司写授信调查报告",
+  "confirmed_at": null,
+  "rows": [
+   {
+    "key": "profile",
+    "label": "查客户资料",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "profile-customer-data",
+      "member": "customer-data",
+      "agent_id": "customer-data",
+      "display_name": "客户资料专家",
+      "avatar": "Team-2",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "查客户资料：A 公司的工商信息、股东结构与授信台账",
+      "inputs": [],
+      "replacement": null,
+      "version": "1.0",
+      "capability": "customer.profile@1",
+      "step": "profile"
+     }
+    ]
+   },
+   {
+    "key": "finance",
+    "label": "财务分析",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "finance-fin-insight",
+      "member": "fin-insight",
+      "agent_id": "fin-insight",
+      "display_name": "财务洞察专家",
+      "avatar": "Team-4",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "财务分析：近三年盈利、偿债与现金流",
+      "inputs": [
+       "profile-customer-data"
+      ],
+      "replacement": null,
+      "version": "1.0",
+      "capability": "analysis.finance@1",
+      "step": "finance"
+     }
+    ]
+   },
+   {
+    "key": "risk",
+    "label": "风险分析",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "risk-risk-analyst",
+      "member": "risk-analyst",
+      "agent_id": "risk-analyst",
+      "display_name": "风险分析专家",
+      "avatar": "Team-6",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "风险分析：行业、担保与关联方风险",
+      "inputs": [
+       "profile-customer-data"
+      ],
+      "replacement": null,
+      "version": "1.0",
+      "capability": "analysis.risk@1",
+      "step": "risk"
+     }
+    ]
+   },
+   {
+    "key": "write",
+    "label": "写报告",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "write-writer",
+      "member": "writer",
+      "agent_id": "writer",
+      "display_name": "写作专家",
+      "avatar": "Team-3",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "写报告：授信调查报告初稿",
+      "inputs": [
+       "finance-fin-insight",
+       "risk-risk-analyst"
+      ],
+      "replacement": null,
+      "version": "1.2",
+      "capability": "report.write@1",
+      "step": "write"
+     }
+    ]
+   },
+   {
+    "key": "verify",
+    "label": "核验",
+    "cond": false,
+    "active": true,
+    "nodes": [
+     {
+      "id": "verify-numeric-checker",
+      "member": "numeric-checker",
+      "agent_id": "numeric-checker-v2",
+      "display_name": "数值核验员",
+      "avatar": "Team-6",
+      "state": "pending",
+      "active": true,
+      "issues": null,
+      "online": 1,
+      "title": "核验：复算报告里的数值与比率",
+      "inputs": [
+       "write-writer"
+      ],
+      "replacement": null,
+      "version": "2.0",
+      "capability": "check.numeric@1",
+      "step": "verify"
+     }
+    ]
+   },
+   {
+    "key": "revise",
+    "label": "修订",
+    "cond": true,
+    "active": false,
+    "nodes": [
+     {
+      "id": "revise-writer",
+      "member": "writer",
+      "agent_id": "writer",
+      "display_name": "写作专家",
+      "avatar": "Team-3",
+      "state": "pending",
+      "active": false,
+      "issues": null,
+      "online": 1,
+      "title": "修订：按核验意见改稿",
+      "inputs": [
+       "verify-numeric-checker"
+      ],
+      "replacement": null,
+      "version": "1.2",
+      "capability": "report.write@1",
+      "step": "write"
+     }
+    ]
+   },
+   {
+    "key": "recheck",
+    "label": "复核",
+    "cond": true,
+    "active": false,
+    "nodes": [
+     {
+      "id": "recheck-numeric-checker",
+      "member": "numeric-checker",
+      "agent_id": "numeric-checker-v2",
+      "display_name": "数值核验员",
+      "avatar": "Team-6",
+      "state": "pending",
+      "active": false,
+      "issues": null,
+      "online": 1,
+      "title": "复核：复算报告里的数值与比率",
+      "inputs": [
+       "revise-writer"
+      ],
+      "replacement": null,
+      "version": "2.0",
+      "capability": "check.numeric@1",
+      "step": "verify"
+     }
+    ]
+   },
+   {
+    "key": "review",
+    "label": "审阅",
+    "cond": true,
+    "active": false,
+    "nodes": [
+     {
+      "id": "review",
+      "member": "user",
+      "agent_id": "user",
+      "display_name": "你",
+      "avatar": "",
+      "state": "pending",
+      "active": false,
+      "issues": null,
+      "online": null,
+      "title": "审阅",
+      "inputs": [
+       "recheck-numeric-checker"
+      ],
+      "replacement": null,
+      "version": null,
+      "capability": null,
+      "step": null
+     }
+    ]
+   }
+  ],
+  "taken": {
+   "fail": false,
+   "pass": false,
+   "refail": false,
+   "repass": false
+  },
+  "review": null,
+  "report": null
+ },
+ "deliveries": {
+  "profile": {
+   "capability": "customer.profile@1",
+   "contract_version": "1.0",
+   "text": "A 公司是城南支行管户的精密制造企业，在我行对公贷款余额 3,200 万元。最近一期还款已逾期 47 天，五级分类为关注。",
+   "fields": [
+    {
+     "key": "customer",
+     "label": "客户名称",
+     "value": "A 公司",
+     "source": {
+      "name": "对公客户台账",
+      "as_of": "2026-10-31"
+     }
+    },
+    {
+     "key": "loan_balance",
+     "label": "贷款余额",
+     "value": 3200,
+     "unit": "万元",
+     "source": {
+      "name": "对公贷款台账",
+      "as_of": "2026-10-31"
+     }
+    },
+    {
+     "key": "overdue_days",
+     "label": "逾期天数",
+     "value": 47,
+     "unit": "天",
+     "source": {
+      "name": "对公贷款台账",
+      "as_of": "2026-10-31"
+     }
+    },
+    {
+     "key": "category",
+     "label": "五级分类",
+     "value": "关注",
+     "source": {
+      "name": "风险分类台账",
+      "as_of": "2026-10-31"
+     }
+    },
+    {
+     "key": "industry",
+     "label": "所属行业",
+     "value": "精密制造",
+     "source": {
+      "name": "对公客户台账",
+      "as_of": "2026-10-31"
+     }
+    }
+   ],
+   "check": {
+    "ok": true
+   },
+   "uses": []
+  },
+  "risk": {
+   "capability": "analysis.risk@1",
+   "contract_version": "1.0",
+   "text": "A 公司贷款已逾期 47 天，五级分类进入关注类，还款能力承压。评为中风险，建议压降授信额度、加密贷后跟踪。",
+   "fields": [
+    {
+     "key": "risk_level",
+     "label": "风险等级",
+     "value": "中"
+    },
+    {
+     "key": "basis",
+     "label": "主要依据",
+     "value": "逾期 47 天，关注类"
+    }
+   ],
+   "check": {
+    "ok": true
+   },
+   "uses": [
+    {
+     "step": "profile",
+     "title": "查客户资料",
+     "fields": [
+      "逾期天数",
+      "五级分类"
+     ]
+    }
+   ]
+  }
+ },
+ "contract_fail": {
+  "step": "profile",
+  "missing": [
+   "逾期天数"
+  ]
+ }
+}

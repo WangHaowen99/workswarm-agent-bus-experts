@@ -48,6 +48,13 @@ const SHOTS = [
   { name: 'check5-1-gates', q: 'card=readiness&scenario=check-credit5', at: 2.2 },
   { name: 'check5-2-replaced', q: 'card=readiness&scenario=check-credit5', at: 4.3 },
   { name: 'check5-3-graph', q: 'card=readiness&scenario=check-credit5', at: 9 },
+  // capability contracts (contracts §10, draft): a step's delivery, the step that used its fields, a rejected delivery
+  { name: 'contract-1-delivery', q: 'card=explore&scenario=contract-credit5-ok', at: 15,
+    clicks: [['[data-act="confirm"]', 6.5], ['.node[data-id="profile-customer-data"]', 0.8]] },
+  { name: 'contract-2-uses', q: 'card=explore&scenario=contract-credit5-ok', at: 15,
+    clicks: [['[data-act="confirm"]', 6.5], ['.node[data-id="risk-risk-analyst"]', 0.8]] },
+  { name: 'contract-3-rejected', q: 'card=explore&scenario=contract-credit5', at: 15, clicks: [['[data-act="confirm"]', 3.6]] },
+  { name: 'contract-4-passed', q: 'card=explore&scenario=contract-credit5', at: 15, clicks: [['[data-act="confirm"]', 7.4]] },
 ];
 
 (async () => {
@@ -64,9 +71,9 @@ const SHOTS = [
     await frame.waitForFunction(() => document.readyState === 'complete');
     const t0 = Date.now();
     await page.waitForTimeout(s.at * 1000);
-    if (s.click) {
-      await frame.click(s.click);
-      await page.waitForTimeout((s.after || 0.5) * 1000);
+    for (const [sel, after] of s.clicks || (s.click ? [[s.click, s.after]] : [])) {
+      await frame.click(sel);
+      await page.waitForTimeout((after || 0.5) * 1000);
     }
     await page.waitForTimeout(100);
     await (await page.$('iframe')).screenshot({ path: path.join(OUT, `${s.name}.png`), omitBackground: true });

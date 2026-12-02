@@ -1,7 +1,7 @@
 // experts-detail.png: what the expert can do and each instance's heartbeat.
 import { useEffect, useState } from "react";
 import { avatarUrl, isLive, type Store } from "../store";
-import type { Expert } from "../types";
+import type { Contract, Expert } from "../types";
 import { now } from "../motion";
 
 const hhmm = (secondsAgo: number) => {
@@ -19,6 +19,7 @@ export function useEsc(onClose: () => void) {
 
 export function ExpertDrawer({ store, agentId, onClose }: { store: Store; agentId: string; onClose: () => void }) {
   const [fresh, setFresh] = useState<{ e: Expert; at: number } | null>(null);
+  const [openTask, setOpenTask] = useState<string | null>(null);
   const [, tick] = useState(0);
   useEsc(onClose);
   useEffect(() => {
@@ -47,9 +48,17 @@ export function ExpertDrawer({ store, agentId, onClose }: { store: Store; agentI
         <div className="desc">{e.description}</div>
         {e.tasks.length > 0 && <>
           <div className="sec">能完成的任务</div>
-          <div className="skills">{e.tasks.map((x) => (
-            <div className="skill" key={x.id}><div className="s1">{x.name}</div>{x.description && <div className="s2">{x.description}</div>}</div>
-          ))}</div>
+          <div className="skills">{e.tasks.map((x) => {
+            const open = !!x.contract && openTask === x.id;
+            return (
+              <div className={`skill${x.contract ? " has-ct" : ""}${open ? " open" : ""}`} key={x.id} data-task={x.id}
+                onClick={x.contract ? () => setOpenTask(open ? null : x.id) : undefined}>
+                <div className="s1">{x.name}{x.contract && <i className="chev" />}</div>
+                {x.description && <div className="s2">{x.description}</div>}
+                {open && <ContractTable c={x.contract!} />}
+              </div>
+            );
+          })}</div>
         </>}
         {insts.length > 0 && <>
           <div className="sec">实例</div>
@@ -64,6 +73,23 @@ export function ExpertDrawer({ store, agentId, onClose }: { store: Store; agentI
             );
           })}</div>
         </>}
+      </div>
+    </div>
+  );
+}
+
+// contracts §10.1 (draft): what the capability takes, and the fields every expert declaring it hands over
+function ContractTable({ c }: { c: Contract }) {
+  return (
+    <div className="ct" data-testid="contract" onClick={(ev) => ev.stopPropagation()}>
+      <div className="ch"><b>契约</b>{c.input.length > 0 && <span>收：{c.input.map((f) => f.label).join("、")}</span>}</div>
+      <div className="cg">
+        <span className="th">交付字段</span><span className="th">单位</span><span className="th">出处</span>
+        {c.output.map((f) => [
+          <span className="f" key={`${f.key}-l`} data-field={f.key}>{f.label}{f.required === false && <em>选填</em>}</span>,
+          <span className="u" key={`${f.key}-u`}>{f.unit || "—"}</span>,
+          <span className="o" key={`${f.key}-s`}>{f.source || "—"}</span>,
+        ])}
       </div>
     </div>
   );
